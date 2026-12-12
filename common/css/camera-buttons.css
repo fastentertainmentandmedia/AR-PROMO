@@ -1,0 +1,23 @@
+/* ============================================================
+   [FILE: common/css/camera-buttons.css]
+   Структура кнопки затвора. Внешний вид — в custom/css/theme.css.
+   ============================================================ */
+
+.shutter-btn {
+  position: absolute;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  z-index: 50;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.shutter-btn:active { transform: translateX(-50%) scale(0.92); }
+.shutter-btn[hidden] { display: none; }

@@ -1,0 +1,48 @@
+/* ============================================================
+   [FILE: custom/css/scan-hint.css]
+   Внешний вид зоны наведения на метку.
+   ============================================================ */
+
+.scan-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 38vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.45) 0%,
+    rgba(0, 0, 0, 0.15) 60%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+.scan-hint[hidden] { display: none; }
+
+.scan-hint-frame {
+  width: 70%;
+  max-width: 320px;
+  aspect-ratio: 1 / 1;
+  border: 2px dashed rgba(255, 255, 255, 0.75);
+  border-radius: 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 12px;
+  animation: scanPulse 2s ease-in-out infinite;
+}
+
+.scan-hint-frame span {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes scanPulse {
+  0%, 100% { opacity: 0.75; }
+  50%      { opacity: 1; }
+}

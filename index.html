@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c1e" />
+  <title>AR-меню — Кафе «Зёрна»</title>
+
+  <!-- ===== Common CSS ===== -->
+  <link rel="stylesheet" href="./common/css/base.css" />
+  <link rel="stylesheet" href="./common/css/layout.css" />
+  <link rel="stylesheet" href="./common/css/camera-buttons.css" />
+
+  <!-- ===== Custom CSS ===== -->
+  <link rel="stylesheet" href="./custom/css/theme.css" />
+  <link rel="stylesheet" href="./custom/css/intro-modal.css" />
+  <link rel="stylesheet" href="./custom/css/scan-hint.css" />
+  <link rel="stylesheet" href="./custom/css/carousel.css" />
+
+  <!-- ===== Import map: CDN jsdelivr ===== -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/jsm/",
+      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+    }
+  }
+  </script>
+
+  <!-- ===== GoatCounter: локальный count.js ===== -->
+  <script async src="./common/vendor/count.js"></script>
+</head>
+<body>
+
+  <div id="ar-container">
+    <div id="ar-overlay" class="ar-overlay" hidden></div>
+
+    <div id="scanHint" class="scan-hint" hidden>
+      <div class="scan-hint-frame">
+        <span>Поместите метку в эту область</span>
+      </div>
+    </div>
+
+    <button id="shutterBtn" class="shutter-btn" hidden aria-label="Сделать снимок">📸</button>
+
+    <canvas id="snapshotCanvas" style="display:none;"></canvas>
+  </div>
+
+  <div class="intro-backdrop" id="introBackdrop" hidden>
+    <div class="intro-modal" role="dialog" aria-modal="true" aria-labelledby="introTitle">
+      <h2 id="introTitle">AR-меню</h2>
+      <p>Наведите камеру на метку на столе или стакане — появится карусель с блюдами.</p>
+      <p class="intro-privacy">
+        Продолжая, вы соглашаетесь с
+        <a href="./privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a>.
+      </p>
+      <button class="big-btn" id="introOkBtn">ОК</button>
+    </div>
+  </div>
+
+  <!-- Конфиг заказчика -->
+  <script type="module" src="./custom/js/config.js"></script>
+
+  <!-- Точка входа -->
+  <script type="module" src="./common/js/app.js"></script>
+
+  <!-- DEBUG: раскомментировать для lil-gui. В продакшене — закомментировано. -->
+  <!-- <script type="module" src="./common/js/debug.js"></script> -->
+</body>
+</html>

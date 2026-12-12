@@ -1,0 +1,32 @@
+/* ============================================================
+   [FILE: common/css/layout.css]
+   Каркас AR-приложения. Позиционирование, размеры.
+   Без цветов и теней — они в custom/css/theme.css.
+   ============================================================ */
+
+#ar-container {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+/* Видео и canvas камеры — на весь экран */
+#ar-container video,
+#ar-container canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+
+/* Оверлей для носителя контента */
+.ar-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.ar-overlay[hidden] { display: none; }

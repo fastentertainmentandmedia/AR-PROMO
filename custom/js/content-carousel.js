@@ -1,24 +1,14 @@
 // ============================================================
 // [FILE: custom/js/content-carousel.js]
-// Носитель контента: карусель. Реализует интерфейс initContent.
-// Если заказчику нужна карточка/видео — создаётся другой файл
-// с той же сигнатурой, и меняется одна строка импорта в app.js.
+// Носитель контента: обычная карусель.
 // ============================================================
-
-const SLIDE_WIDTH = 232;
 
 export function initContent({ overlay, config, trackGoal }) {
   const slides = config.slides || [];
 
-  // === Строим DOM карусели ===
   const carousel = document.createElement('div');
   carousel.className = 'ar-carousel';
   carousel.id = 'arCarousel';
-
-  const handle = document.createElement('button');
-  handle.className = 'carousel-handle';
-  handle.setAttribute('aria-label', 'Свернуть/развернуть карусель');
-  handle.textContent = '▾';
 
   const track = document.createElement('div');
   track.className = 'ar-carousel-track';
@@ -49,24 +39,43 @@ export function initContent({ overlay, config, trackGoal }) {
 
   track.children[0]?.classList.add('active-slide');
 
-  carousel.appendChild(handle);
   carousel.appendChild(track);
   carousel.appendChild(dots);
   overlay.appendChild(carousel);
 
-  // === Состояние ===
   let current = 0;
-  let collapsed = false;
   let frozenX = null;
   let frozenY = null;
+  let SLIDE_WIDTH = 0;
 
-  // === Свайп ===
-  let startX = 0;
-  let dragging = false;
+  function measureSlideWidth() {
+    const first = track.children[0];
+    if (!first) return 0;
+    const cs = getComputedStyle(first);
+    const w = first.getBoundingClientRect().width;
+    const ml = parseFloat(cs.marginLeft) || 0;
+    const mr = parseFloat(cs.marginRight) || 0;
+    SLIDE_WIDTH = w + ml + mr;
+    return SLIDE_WIDTH;
+  }
+
+  // Меряем после отрисовки; если 0 — пробуем ещё раз
+  function ensureWidth() {
+    if (SLIDE_WIDTH > 0) return;
+    measureSlideWidth();
+  }
+  requestAnimationFrame(() => {
+    measureSlideWidth();
+    goTo(current); // выставим позицию, когда ширина известна
+  });
 
   function goTo(index) {
+    // страховка: если ширина ещё не измерена — меряем сейчас
+    if (SLIDE_WIDTH <= 0) measureSlideWidth();
+    // и если всё ещё 0 (элемент скрыт) — не двигаем, но обновим состояние
     current = Math.max(0, Math.min(slides.length - 1, index));
-    track.style.transform = `translateX(${-current * SLIDE_WIDTH}px)`;
+    const offset = -current * SLIDE_WIDTH;
+    track.style.transform = `translateX(${offset}px)`;
     [...dots.children].forEach((d, i) => {
       d.classList.toggle('active', i === current);
     });
@@ -76,20 +85,24 @@ export function initContent({ overlay, config, trackGoal }) {
     trackGoal?.('slide_view', { number: current });
   }
 
+  // === Свайп ===
+  let startX = 0;
+  let dragging = false;
+
   function onStart(x) {
+    ensureWidth();
     dragging = true;
     startX = x;
     track.style.transition = 'none';
   }
   function onMove(x) {
-    if (!dragging || collapsed) return;
+    if (!dragging) return;
     track.style.transform = `translateX(${-current * SLIDE_WIDTH + (x - startX)}px)`;
   }
   function onEnd(x) {
     if (!dragging) return;
     dragging = false;
     track.style.transition = 'transform 0.25s ease';
-    if (collapsed) return;
     const dx = x - startX;
     const th = SLIDE_WIDTH * 0.25;
     if (dx < -th) goTo(current + 1);
@@ -98,12 +111,16 @@ export function initContent({ overlay, config, trackGoal }) {
   }
 
   carousel.addEventListener('touchstart', e => onStart(e.touches[0].clientX), { passive: true });
-  carousel.addEventListener('touchmove',  e => onMove(e.touches[0].clientX),  { passive: true });
-  carousel.addEventListener('touchend',   e => onEnd(e.changedTouches[0].clientX));
-  carousel.addEventListener('mousedown',  e => onStart(e.clientX));
-  window.addEventListener('mousemove',    e => { if (dragging) onMove(e.clientX); });
-  window.addEventListener('mouseup',      e => { if (dragging) onEnd(e.clientX); });
+  carousel.addEventListener('touchmove', e => {
+    if (dragging && e.cancelable) e.preventDefault();
+    onMove(e.touches[0].clientX);
+  }, { passive: false });
+  carousel.addEventListener('touchend', e => onEnd(e.changedTouches[0].clientX));
+  carousel.addEventListener('mousedown', e => onStart(e.clientX));
+  window.addEventListener('mousemove', e => { if (dragging) onMove(e.clientX); });
+  window.addEventListener('mouseup', e => { if (dragging) onEnd(e.clientX); });
 
+  // === Точки ===
   [...dots.children].forEach((d, i) => {
     d.addEventListener('click', () => {
       track.style.transition = 'transform 0.25s ease';
@@ -111,57 +128,12 @@ export function initContent({ overlay, config, trackGoal }) {
     });
   });
 
-  // === Перетаскивание за иконку ===
-  let dragCarousel = false;
-  let handleMoved = false;
-  let dragStartX = 0, dragStartY = 0;
-  let dragOriginX = 0, dragOriginY = 0;
-
-  function hStart(cx, cy) {
-    dragCarousel = true;
-    handleMoved = false;
-    dragStartX = cx; dragStartY = cy;
-    dragOriginX = frozenX ?? 0;
-    dragOriginY = frozenY ?? 0;
-    carousel.style.transition = 'none';
-  }
-  function hMove(cx, cy) {
-    if (!dragCarousel) return;
-    const dx = cx - dragStartX;
-    const dy = cy - dragStartY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) handleMoved = true;
-    frozenX = dragOriginX + dx;
-    frozenY = dragOriginY + dy;
-    carousel.style.left = `${frozenX}px`;
-    carousel.style.top = `${frozenY}px`;
-  }
-  function hEnd() {
-    if (!dragCarousel) return;
-    dragCarousel = false;
-    carousel.style.transition = '';
-  }
-
-  handle.addEventListener('touchstart', e => {
-    const t = e.touches[0]; hStart(t.clientX, t.clientY);
-  }, { passive: true });
-  handle.addEventListener('touchmove', e => {
-    const t = e.touches[0]; hMove(t.clientX, t.clientY);
-  }, { passive: true });
-  handle.addEventListener('touchend', () => hEnd());
-  handle.addEventListener('mousedown', e => { hStart(e.clientX, e.clientY); e.preventDefault(); });
-  window.addEventListener('mousemove', e => { if (dragCarousel) hMove(e.clientX, e.clientY); });
-  window.addEventListener('mouseup', () => hEnd());
-
-  // === Свернуть/развернуть ===
-  handle.addEventListener('click', () => {
-    if (handleMoved) { handleMoved = false; return; }
-    collapsed = !collapsed;
-    carousel.classList.toggle('collapsed', collapsed);
-    handle.textContent = collapsed ? '▸' : '▾';
-    trackGoal?.('carousel_toggle', { type: collapsed ? 'collapse' : 'expand' });
+  // === Resize ===
+  window.addEventListener('resize', () => {
+    measureSlideWidth();
+    goTo(current);
   });
 
-  // === Публичный API ===
   return {
     setScreenPosition(x, y) {
       if (frozenX !== null) return;

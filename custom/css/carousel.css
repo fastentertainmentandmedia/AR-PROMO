@@ -1,6 +1,6 @@
 /* ============================================================
    [FILE: custom/css/carousel.css]
-   Внешний вид карусели. Стилистика заказчика.
+   Обычная карусель. Нейтральный дефолтный стиль.
    ============================================================ */
 
 .ar-carousel {
@@ -8,141 +8,80 @@
   width: 220px;
   transform: translate(-50%, -100%);
   pointer-events: auto;
-  overflow: visible;
-  border-radius: 24px;
 
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.30);
+  /* ВАЖНО: обрезаем по окну карусели, а не по треку */
+  overflow: hidden;
+
+  border-radius: 16px;
+  background: #ffffff;
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    0 4px 20px rgba(0, 0, 0, 0.15),
+    0 1px 3px rgba(0, 0, 0, 0.08);
 
   user-select: none;
   -webkit-user-select: none;
 }
 
-.carousel-handle {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  color: #fff;
-  font-size: 14px;
-  line-height: 1;
-  z-index: 10;
-  cursor: grab;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-}
-.carousel-handle:active { cursor: grabbing; }
-
+/* ---------- Дорожка ---------- */
 .ar-carousel-track {
   display: flex;
   transition: transform 0.25s ease;
   will-change: transform;
-  border-radius: 24px 24px 0 0;
-  overflow: hidden;
+  /* ширина не задаётся — flex сам растянет по слайдам */
 }
 
+/* ---------- Слайд ---------- */
 .ar-slide {
   width: 220px;
   flex: 0 0 220px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid rgba(255, 255, 255, 0.15);
+  margin: 0;
 }
-.ar-slide:last-child { border-right: none; }
 
 .ar-slide-img {
   width: 100%;
   height: 180px;
   flex-shrink: 0;
-  position: relative;
-}
-.ar-slide-img::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0) 50%);
-  pointer-events: none;
 }
 
 .ar-slide-body {
   padding: 14px 16px 18px;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: #ffffff;
+  border-top: 1px solid #eeeeee;
 }
 .ar-slide-body h3 {
   font-size: 17px;
   font-weight: 600;
   margin: 0 0 6px;
-  color: #ffffff;
+  color: #222222;
   letter-spacing: 0.01em;
 }
 .ar-slide-body p {
   font-size: 13px;
   margin: 0;
-  color: rgba(255, 255, 255, 0.80);
+  color: #666666;
   line-height: 1.45;
 }
 
+/* ---------- Точки-индикаторы ---------- */
 .ar-dots {
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   padding: 10px 0 12px;
-  background: rgba(0, 0, 0, 0.30);
-  border-top: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 0 0 24px 24px;
+  background: #fafafa;
+  border-top: 1px solid #eeeeee;
 }
 .ar-dot {
-  width: 7px; height: 7px;
+  width: 8px; height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.30);
+  background: #d0d0d0;
   transition: background 0.2s ease, transform 0.2s ease;
   cursor: pointer;
 }
 .ar-dot.active {
-  background: #ffffff;
-  transform: scale(1.25);
-}
-
-/* Свёрнутая карусель */
-.ar-carousel.collapsed {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transform: translate(-50%, -50%);
-  cursor: grab;
-}
-.ar-carousel.collapsed:active { cursor: grabbing; }
-
-.ar-carousel.collapsed .ar-carousel-track,
-.ar-carousel.collapsed .ar-dots {
-  display: none;
-}
-
-.ar-carousel.collapsed .carousel-handle {
-  position: static;
-  width: 36px;
-  height: 36px;
-  margin: 0;
+  background: #333333;
+  transform: scale(1.2);
 }

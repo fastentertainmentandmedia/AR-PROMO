@@ -2,12 +2,11 @@
 // [FILE: common/js/app.js]
 // Точка входа. Загружает конфиг, инициализирует MindAR,
 // подключает носитель контента, кнопку затвора, аналитику.
+// Фильтр камеры и 3D-модель — опциональные модули из custom/.
 // ============================================================
 
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 import { CAFE_CONFIG } from '../../custom/js/config.js';
 import { initContent } from '../../custom/js/content-carousel.js';
@@ -28,8 +27,6 @@ async function loadAppConfig() {
 }
 
 // Сверяем endpoint GoatCounter из config.json с data-goatcounter на теге.
-// count.js читает endpoint только с тега, поэтому config.json — источник
-// правды, а тег — рабочая копия. При рассинхроне пишем warning.
 function syncGoatCounterEndpoint(appCfg) {
   if (!appCfg.goatcounterUrl) return;
 
@@ -37,9 +34,7 @@ function syncGoatCounterEndpoint(appCfg) {
   const tagEndpoint = tag?.dataset.goatcounter;
 
   if (!tagEndpoint) {
-    console.warn(
-      '[app] на теге count.js нет data-goatcounter — использую config.json'
-    );
+    console.warn('[app] на теге count.js нет data-goatcounter — использую config.json');
     window.goatcounter = window.goatcounter || {};
     window.goatcounter.endpoint = appCfg.goatcounterUrl;
     return;
@@ -63,7 +58,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const client = getClient();
   if (client !== 'direct') setClient(client);
 
-  // Интро-модалка: флаг живёт в CAFE_CONFIG (custom/js/config.js)
+  // Интро-модалка
   initIntroModal({
     skip: CAFE_CONFIG.skipIntro === true,
     onClose: () => trackGoal('intro_close'),
@@ -89,80 +84,92 @@ document.addEventListener('DOMContentLoaded', async () => {
   const anchor = mindarThree.addAnchor(0);
 
   const clock = new THREE.Clock();
+
+  // === Состояние модели (используется только если CAFE_CONFIG.model) ===
+  const HAS_MODEL = !!CAFE_CONFIG.model;
   let mixer = null;
   let model = null;
   let bounce = 0;
-  let offsetX = CAFE_CONFIG.model.offset.x;
-  let offsetY = CAFE_CONFIG.model.offset.y;
+  let offsetX = HAS_MODEL ? CAFE_CONFIG.model.offset.x : 0;
+  let offsetY = HAS_MODEL ? CAFE_CONFIG.model.offset.y : 0;
 
-  // DRACO-декодер: gstatic или jsdelivr — см. примечание в README.
-  const dracoLoader = new DRACOLoader();
-  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(dracoLoader);
+  // === Загрузка модели (опционально) ===
+  if (HAS_MODEL) {
+    // Динамические импорты: GLTFLoader/DRACOLoader скачиваются только если модель есть
+    const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('three/addons/loaders/DRACOLoader.js'),
+    ]);
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
 
-  let gestureActive = false;
-  let startX = 0, startY = 0, startOffsetX = 0, startOffsetY = 0;
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
 
-  function hitModel(clientX, clientY) {
-    if (!model || !model.visible) return false;
-    const rect = container.getBoundingClientRect();
-    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObject(model, true).length > 0;
+    let gestureActive = false;
+    let startX = 0, startY = 0, startOffsetX = 0, startOffsetY = 0;
+
+    function hitModel(clientX, clientY) {
+      if (!model || !model.visible) return false;
+      const rect = container.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      return raycaster.intersectObject(model, true).length > 0;
+    }
+
+    container.addEventListener('pointerdown', (event) => {
+      if (!model || !model.visible) return;
+      if (!hitModel(event.clientX, event.clientY)) return;
+      gestureActive = true;
+      startX = event.clientX;
+      startY = event.clientY;
+      startOffsetX = offsetX;
+      startOffsetY = offsetY;
+    });
+
+    window.addEventListener('pointermove', (event) => {
+      if (!gestureActive) return;
+      const rect = container.getBoundingClientRect();
+      offsetX = startOffsetX + (event.clientX - startX) / rect.width * 2;
+      offsetY = startOffsetY - (event.clientY - startY) / rect.height * 2;
+    });
+
+    window.addEventListener('pointerup', () => { gestureActive = false; });
+
+    loader.load(
+      CAFE_CONFIG.model.path,
+      (gltf) => {
+        model = gltf.scene;
+        model.scale.setScalar(CAFE_CONFIG.model.scale);
+        model.rotation.set(
+          CAFE_CONFIG.model.rotation.x,
+          CAFE_CONFIG.model.rotation.y,
+          CAFE_CONFIG.model.rotation.z
+        );
+        model.visible = false;
+        scene.add(model);
+
+        if (gltf.animations?.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          mixer.clipAction(gltf.animations[0]).play();
+        }
+
+        window.__AR_MODEL__ = model;
+        window.__AR_MODEL_STATE__ = {
+          offsetX, offsetY,
+          screenPos: CAFE_CONFIG.model.screenPos,
+          applyOffsets: (x, y) => { offsetX = x; offsetY = y; },
+        };
+      },
+      undefined,
+      (err) => console.error('[app] модель не загружена:', err)
+    );
   }
-
-  container.addEventListener('pointerdown', (event) => {
-    if (!model || !model.visible) return;
-    if (!hitModel(event.clientX, event.clientY)) return;
-    gestureActive = true;
-    startX = event.clientX;
-    startY = event.clientY;
-    startOffsetX = offsetX;
-    startOffsetY = offsetY;
-  });
-
-  window.addEventListener('pointermove', (event) => {
-    if (!gestureActive) return;
-    const rect = container.getBoundingClientRect();
-    offsetX = startOffsetX + (event.clientX - startX) / rect.width * 2;
-    offsetY = startOffsetY - (event.clientY - startY) / rect.height * 2;
-  });
-
-  window.addEventListener('pointerup', () => { gestureActive = false; });
-
-  loader.load(
-    CAFE_CONFIG.model.path,
-    (gltf) => {
-      model = gltf.scene;
-      model.scale.setScalar(CAFE_CONFIG.model.scale);
-      model.rotation.set(
-        CAFE_CONFIG.model.rotation.x,
-        CAFE_CONFIG.model.rotation.y,
-        CAFE_CONFIG.model.rotation.z
-      );
-      model.visible = false;
-      scene.add(model);
-
-      if (gltf.animations?.length > 0) {
-        mixer = new THREE.AnimationMixer(model);
-        mixer.clipAction(gltf.animations[0]).play();
-      }
-
-      window.__AR_MODEL__ = model;
-      window.__AR_MODEL_STATE__ = {
-        offsetX, offsetY,
-        screenPos: CAFE_CONFIG.model.screenPos,
-        applyOffsets: (x, y) => { offsetX = x; offsetY = y; },
-      };
-    },
-    undefined,
-    (err) => console.error('[app] модель не загружена:', err)
-  );
+  // ======================================
 
   let contentActivated = false;
   let contentApi = null;
@@ -280,7 +287,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       videoTexture.minFilter = THREE.LinearFilter;
       videoTexture.magFilter = THREE.LinearFilter;
       fitVideoTexture(videoTexture, video, container);
-      scene.background = videoTexture;
+
+      // === Фильтр камеры (опционально) ===
+      let cameraFilter = null;
+      if (CAFE_CONFIG.filter) {
+        try {
+          const mod = await import('../../custom/js/camera-filter.js');
+          cameraFilter = mod.initCameraFilter({
+            scene,
+            videoTexture,
+            video,
+            container,
+            preset: CAFE_CONFIG.filter.preset ?? 'warm',
+          });
+          window.__AR_CAMERA_FILTER__ = cameraFilter;
+        } catch (e) {
+          console.error('[app] фильтр камеры не подключён:', e);
+          scene.background = videoTexture;
+        }
+      } else {
+        scene.background = videoTexture;
+      }
+      // ====================================
+
       scanHint.hidden = false;
 
       setTimeout(() => {
@@ -296,6 +325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       renderer.setAnimationLoop(() => {
         const delta = clock.getDelta();
+        if (cameraFilter) cameraFilter.update(delta);
         if (mixer) mixer.update(delta);
         updateModelPosition();
         renderer.render(scene, camera);

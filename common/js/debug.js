@@ -1,7 +1,8 @@
 // ============================================================
 // [FILE: common/js/debug.js]
-// lil-gui для отладки модели. Подключается строкой в index.html.
-// В продакшене строка закомментирована — файл не загружается.
+// lil-gui для отладки модели и фильтра камеры.
+// Подключается строкой в index.html. В продакшене строка
+// закомментирована — файл не загружается.
 // lil-gui тянется с CDN jsdelivr.
 // Горячая клавиша H — скрыть/показать панель.
 // ============================================================
@@ -14,6 +15,8 @@ function waitFor(cond, cb, ms = 100) {
   }, ms);
 }
 
+// Ждём модель и (опционально) фильтр. Модель обязательна,
+// фильтр может отсутствовать — тогда GUI без переключателя фильтра.
 waitFor(() => window.__AR_MODEL__ && window.__AR_MODEL_STATE__, () => {
   const model = window.__AR_MODEL__;
   const state = window.__AR_MODEL_STATE__;
@@ -27,6 +30,16 @@ waitFor(() => window.__AR_MODEL__ && window.__AR_MODEL_STATE__, () => {
     gui.domElement.style.display =
       gui.domElement.style.display === 'none' ? '' : 'none';
   });
+
+  // === Фильтр камеры (если подключён) ===
+  if (window.__AR_CAMERA_FILTER__) {
+    const filter = window.__AR_CAMERA_FILTER__;
+    const filterProxy = { preset: filter.getPreset() };
+    gui.add(filterProxy, 'preset', ['none', 'sepia', 'mono', 'warm', 'cool'])
+      .name('Camera Filter')
+      .onChange(v => filter.setPreset(v));
+  }
+  // ======================================
 
   gui.add(model, 'visible').name('Visible');
 

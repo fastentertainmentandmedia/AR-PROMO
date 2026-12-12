@@ -3,6 +3,7 @@
 // lil-gui для отладки модели. Подключается строкой в index.html.
 // В продакшене строка закомментирована — файл не загружается.
 // lil-gui тянется с CDN jsdelivr.
+// Горячая клавиша H — скрыть/показать панель.
 // ============================================================
 
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
@@ -18,6 +19,14 @@ waitFor(() => window.__AR_MODEL__ && window.__AR_MODEL_STATE__, () => {
   const state = window.__AR_MODEL_STATE__;
 
   const gui = new GUI({ title: 'Model Debug' });
+
+  // H — скрыть/показать панель (для скриншотов без GUI)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'h' && e.key !== 'H') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    gui.domElement.style.display =
+      gui.domElement.style.display === 'none' ? '' : 'none';
+  });
 
   gui.add(model, 'visible').name('Visible');
 

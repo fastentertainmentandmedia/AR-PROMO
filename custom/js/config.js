@@ -8,7 +8,7 @@ export const CAFE_CONFIG = {
 
   // Для отладки/демонстрации: true — интро-модалка не показывается.
   // В продакшене должно быть false.
-  skipIntro: false,
+  skipIntro: true,
 
   // Метка MindAR
   targetSrc: './custom/assets/targets/targets.mind',

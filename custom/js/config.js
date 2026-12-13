@@ -16,7 +16,7 @@ export const CAFE_CONFIG = {
   // === Карусель ===
   // false — карусель не подключается: content-carousel.js не импортируется,
   // true  — карусель подключается (slides ниже).
-  carousel: true,
+  carousel: false,
 
   // true — показывать рамку-подсказку (визуально ограничивает зону)
   // false — скрыть рамку (пользователь наводит метку в любое место экрана)
@@ -27,7 +27,7 @@ export const CAFE_CONFIG = {
   // false или поле отсутствует — видео рисуется в canvas (как сейчас).
   // Несовместимо с filter.preset !== 'none': фильтр рисует видео-плоскость.
   renderer: {
-    transparent: true,
+    transparent: false,
   },
 
   // === Модели / картинки ===
@@ -37,7 +37,7 @@ export const CAFE_CONFIG = {
   model: {
     type: 'model',
     path: './custom/assets/models/dragon.glb',
-    placement: 'screen',
+    placement: 'anchor',
     scale: 15.0,
     rotation: { x: 0, y: 0, z: 0 },
     anchorPos: { x: 0, y: 0, z: 0 },
@@ -57,7 +57,7 @@ export const CAFE_CONFIG = {
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'none', // waterRipples
-    color: '#f0e443',
+    effect: 'waterRipples', // waterRipples
+    color: '#6d27df',
   },
 };

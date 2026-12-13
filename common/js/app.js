@@ -2,7 +2,8 @@
 // [FILE: common/js/app.js]
 // Точка входа. Загружает конфиг, инициализирует MindAR,
 // подключает носитель контента, кнопку затвора, аналитику.
-// Фильтр камеры и 3D-модель — опциональные модули из custom/.
+// Фильтр камеры, 3D-модель и плоскостной эффект —
+// опциональные модули из custom/.
 // ============================================================
 
 import * as THREE from 'three';
@@ -82,20 +83,31 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const clock = new THREE.Clock();
 
-  const HAS_MODEL  = !!CAFE_CONFIG.model;
-  const HAS_FILTER =
+  // === Флаги опциональных модулей ===
+  const HAS_MODEL   = !!CAFE_CONFIG.model;
+  const HAS_FILTER  =
     !!CAFE_CONFIG.filter &&
     !!CAFE_CONFIG.filter.preset &&
     CAFE_CONFIG.filter.preset !== 'none';
+  const HAS_OVERLAY =
+    !!CAFE_CONFIG.overlay &&
+    !!CAFE_CONFIG.overlay.effect &&
+    CAFE_CONFIG.overlay.effect !== 'none';
 
+  // === Состояние модели ===
   let mixer = null;
   let model = null;
   let bounce = 0;
   let offsetX = HAS_MODEL ? CAFE_CONFIG.model.offset.x : 0;
   let offsetY = HAS_MODEL ? CAFE_CONFIG.model.offset.y : 0;
 
+  // === Состояние фильтра ===
   let cameraFilter = null;
 
+  // === Состояние плоскостного эффекта ===
+  let overlayEffect = null;
+
+  // === Загрузка модели (опционально) ===
   if (HAS_MODEL) {
     const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
@@ -171,6 +183,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     );
   }
 
+  // === Плоскостной эффект от метки (опционально) ===
+  if (HAS_OVERLAY) {
+    try {
+      const { createOverlayEffect } = await import('./overlay-effects.js');
+      const effectName = CAFE_CONFIG.overlay.effect;
+
+      let effectModule = null;
+      try {
+        effectModule = await import(`../../custom/assets/overlays/${effectName}.js`);
+      } catch (err) {
+        console.warn(
+          `[app] эффект "${effectName}" не найден в custom/assets/overlays/, ` +
+          `использую fallback (ничего не рисуется)`, err
+        );
+      }
+
+      overlayEffect = createOverlayEffect({
+        parent: anchor.group,
+        effectModule,
+        startVisible: false,
+      });
+
+      if (CAFE_CONFIG.overlay.color) {
+        overlayEffect.material.uniforms.uColor.value.set(CAFE_CONFIG.overlay.color);
+      }
+
+      window.__AR_OVERLAY_EFFECT__ = overlayEffect;
+    } catch (e) {
+      console.error('[app] плоскостной эффект не подключён:', e);
+    }
+  }
+  // ============================================
+
   let contentActivated = false;
   let contentApi = null;
 
@@ -230,6 +275,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       cameraFilter?.activate();
       trackGoal('target_activated');
     }
+    // Эффект активируется при каждом наведении метки,
+    // а не только при первом — иначе после onTargetLost
+    // он больше не появится.
+    overlayEffect?.activate();
     overlay.hidden = false;
     anchor.group.visible = true;
     scanHint.hidden = true;
@@ -237,7 +286,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   anchor.onTargetLost = () => {
     anchor.group.visible = false;
-    // cameraFilter?.deactivate(); // раскомментировать, если нужно выключать при потере метки
+    overlayEffect?.deactivate();
+    // cameraFilter?.deactivate(); // раскомментировать, если нужно выключать фильтр при потере метки
   };
 
   contentApi = initContent({
@@ -343,6 +393,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderer.setAnimationLoop(() => {
         const delta = clock.getDelta();
         if (cameraFilter) cameraFilter.update(delta);
+        if (overlayEffect) overlayEffect.update(delta);
         if (mixer) mixer.update(delta);
         updateModelPosition();
         renderer.render(scene, camera);

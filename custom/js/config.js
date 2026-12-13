@@ -8,7 +8,7 @@ export const CAFE_CONFIG = {
 
   // Для отладки/демонстрации: true — интро-модалка не показывается.
   // В продакшене должно быть false.
-  skipIntro: false,
+  skipIntro: true,
 
   // Метка MindAR
   targetSrc: './custom/assets/targets/targets.mind',
@@ -38,5 +38,10 @@ export const CAFE_CONFIG = {
   // Если поле есть — подключается custom/js/camera-filter.js,
   // видео рендерится плоскостью с шейдером.
   // Пресеты: 'none' | 'sepia' | 'mono' | neonAsia mosaic blur
-  filter: { preset: 'blur' },
+  filter: { preset: 'none' },
+
+  overlay: {
+    effect: 'waterRipples',
+    color: '#1ec926',      // базовый цвет (передаётся в uColor)
+  },
 };

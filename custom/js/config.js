@@ -34,7 +34,7 @@ export const CAFE_CONFIG = {
   // type: 'model' — GLB через GLTFLoader (по умолчанию)
   // type: 'image' — PNG/JPG как плоскость с текстурой
   // placement: 'anchor' — на метке, 'screen' — в экране (перетаскивается)
- model: {
+ /*model: {
     type: 'model',
     path: './custom/assets/models/dragon.glb',
     placement: 'screen',
@@ -45,7 +45,7 @@ export const CAFE_CONFIG = {
     screenPos: { x: 0, y: -0.35, z: -0.50 },
     offset: { x: 0, y: 0 },
   },
-
+*/
   slides: [
     { title: 'Эспрессо',  text: 'Крепкий, 30 мл. Основной.',     color: '#6f4e37' },
     { title: 'Капучино',  text: 'Эспрессо + молоко + пена.',     color: '#b08968' },
@@ -53,11 +53,11 @@ export const CAFE_CONFIG = {
     { title: 'Флэт уайт', text: 'Двойной эспрессо + микропена.', color: '#8b5e3c' },
   ],
 
-  // Пресеты: 'none' | 'sepia' | 'mono' | 'neonAsia' | 'mosaic' retrowave
+  // Пресеты: 'none' | 'sepia' | 'mono' | 'neonAsia' | 'mosaic' retrowave 
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'waterRipples', // waterRipples
+    effect: 'none', // waterRipples
     color: '#6d27df',
   },
 };

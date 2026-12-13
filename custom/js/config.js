@@ -37,6 +37,6 @@ export const CAFE_CONFIG = {
   // через scene.background (как раньше), camera-filter.js не скачивается.
   // Если поле есть — подключается custom/js/camera-filter.js,
   // видео рендерится плоскостью с шейдером.
-  // Пресеты: 'none' | 'sepia' | 'mono' | neonAsia mosaic
-  filter: { preset: 'mono' },
+  // Пресеты: 'none' | 'sepia' | 'mono' | neonAsia mosaic blur
+  filter: { preset: 'blur' },
 };

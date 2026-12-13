@@ -26,7 +26,6 @@ async function loadAppConfig() {
   }
 }
 
-// Сверяем endpoint GoatCounter из config.json с data-goatcounter на теге.
 function syncGoatCounterEndpoint(appCfg) {
   if (!appCfg.goatcounterUrl) return;
 
@@ -49,91 +48,14 @@ function syncGoatCounterEndpoint(appCfg) {
   }
 }
 
-// ============================================================
-// [BLOCK: camera-filter factory]
-// Создаёт плоскость с шейдером поверх videoTexture.
-// Пресеты и шейдер берутся из custom/js/camera-filter.js.
-// Возвращает API: { setPreset, getPreset, activate, deactivate, update, dispose }.
-// ============================================================
-function createCameraFilter({
-  scene, videoTexture, video, container,
-  presets, vertexShader, fragmentShader,
-  presetActive,      // пресет после наведения на метку
-  presetIdle,        // пресет до наведения (по умолчанию 'none')
-}) {
-  const material = new THREE.ShaderMaterial({
-    uniforms: {
-      uTexture:     { value: videoTexture },
-      uTime:        { value: 0 },
-      uPreset:      { value: presets[presetIdle] ?? 0 },
-      uVideoAspect: { value: new THREE.Vector2(1, 1) },
-      uScreenAspect:{ value: new THREE.Vector2(1, 1) },
-    },
-    vertexShader,
-    fragmentShader,
-    depthTest: false,
-    depthWrite: false,
-  });
-
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -1;
-  scene.add(mesh);
-
-  function updateAspects() {
-    const vw = video?.videoWidth || 1;
-    const vh = video?.videoHeight || 1;
-    const cw = container?.clientWidth || window.innerWidth || 1;
-    const ch = container?.clientHeight || window.innerHeight || 1;
-    material.uniforms.uVideoAspect.value.set(vw, vh);
-    material.uniforms.uScreenAspect.value.set(cw, ch);
-  }
-  updateAspects();
-
-  const ro = new ResizeObserver(updateAspects);
-  if (container) ro.observe(container);
-  if (video) video.addEventListener('loadedmetadata', updateAspects);
-
-  return {
-    mesh,
-    material,
-    setPreset(name) {
-      material.uniforms.uPreset.value = presets[name] ?? 0;
-    },
-    getPreset() {
-      const v = material.uniforms.uPreset.value;
-      return Object.keys(presets).find(k => presets[k] === v) ?? 'none';
-    },
-    activate() {
-      material.uniforms.uPreset.value = presets[presetActive] ?? 0;
-    },
-    deactivate() {
-      material.uniforms.uPreset.value = presets[presetIdle] ?? 0;
-    },
-    update(delta) {
-      material.uniforms.uTime.value += delta;
-    },
-    dispose() {
-      ro.disconnect();
-      if (video) video.removeEventListener('loadedmetadata', updateAspects);
-      scene.remove(mesh);
-      mesh.geometry.dispose();
-      material.dispose();
-    },
-  };
-}
-// ============================================================
-
 document.addEventListener('DOMContentLoaded', async () => {
   const appCfg = await loadAppConfig();
 
-  // Аналитика
   if (appCfg.yandexMetrikaId) setCounterId(appCfg.yandexMetrikaId);
   syncGoatCounterEndpoint(appCfg);
   const client = getClient();
   if (client !== 'direct') setClient(client);
 
-  // Интро-модалка
   initIntroModal({
     skip: CAFE_CONFIG.skipIntro === true,
     onClose: () => trackGoal('intro_close'),
@@ -160,21 +82,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const clock = new THREE.Clock();
 
-  // === Флаги опциональных модулей ===
   const HAS_MODEL  = !!CAFE_CONFIG.model;
-  const HAS_FILTER = !!CAFE_CONFIG.filter && CAFE_CONFIG.filter.preset !== 'none';
+  const HAS_FILTER =
+    !!CAFE_CONFIG.filter &&
+    !!CAFE_CONFIG.filter.preset &&
+    CAFE_CONFIG.filter.preset !== 'none';
 
-  // === Состояние модели ===
   let mixer = null;
   let model = null;
   let bounce = 0;
   let offsetX = HAS_MODEL ? CAFE_CONFIG.model.offset.x : 0;
   let offsetY = HAS_MODEL ? CAFE_CONFIG.model.offset.y : 0;
 
-  // === Состояние фильтра (объявлено здесь, чтобы onTargetFound видел) ===
   let cameraFilter = null;
 
-  // === Загрузка модели (опционально) ===
   if (HAS_MODEL) {
     const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
@@ -316,9 +237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   anchor.onTargetLost = () => {
     anchor.group.visible = false;
-    // Если хотите, чтобы фильтр выключался при потере метки —
-    // раскомментируйте строку ниже. По умолчанию фильтр остаётся.
-    // cameraFilter?.deactivate();
+    // cameraFilter?.deactivate(); // раскомментировать, если нужно выключать при потере метки
   };
 
   contentApi = initContent({
@@ -376,18 +295,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       // === Фильтр камеры (опционально) ===
       if (HAS_FILTER) {
         try {
-          const { PRESETS, VERTEX_SHADER, FRAGMENT_SHADER } =
-            await import('../../custom/js/camera-filter.js');
+          const { createCameraFilter } = await import('./camera-filters.js');
+
+          let filterModule = null;
+          const preset = CAFE_CONFIG.filter.preset;
+          try {
+            filterModule = await import(`../../custom/assets/filters/${preset}.js`);
+          } catch (err) {
+            console.warn(
+              `[app] фильтр "${preset}" не найден в custom/assets/filters/, ` +
+              `использую fallback (чистое видео с coverUV)`, err
+            );
+          }
 
           cameraFilter = createCameraFilter({
             scene,
             videoTexture,
             video,
             container,
-            presets: PRESETS,
-            vertexShader: VERTEX_SHADER,
-            fragmentShader: FRAGMENT_SHADER,
-            presetActive: CAFE_CONFIG.filter.preset,
+            preset,
+            filterModule,
             presetIdle: 'none',
           });
           window.__AR_CAMERA_FILTER__ = cameraFilter;

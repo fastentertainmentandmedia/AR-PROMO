@@ -54,7 +54,7 @@ export const CAFE_CONFIG = {
   ],
 
   // Пресеты: 'none' | 'sepia' | 'mono' | 'neonAsia' | 'mosaic' retrowave 
-  filter: { preset: 'none' },
+  filter: { preset: 'mosaic' },
 
   overlay: {
     effect: 'none', // waterRipples

@@ -2,7 +2,7 @@
 // [FILE: common/js/app.js]
 // Точка входа. Загружает конфиг, инициализирует MindAR,
 // подключает носитель контента, кнопку затвора, аналитику.
-// Фильтр камеры, 3D-модель и плоскостной эффект —
+// Фильтр камеры, 3D-модель, анимация модели и плоскостной эффект —
 // опциональные модули из custom/.
 // ============================================================
 
@@ -85,6 +85,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // === Флаги опциональных модулей ===
   const HAS_MODEL   = !!CAFE_CONFIG.model;
+  const HAS_MODEL_ANIM =
+    HAS_MODEL &&
+    !!CAFE_CONFIG.model.animation &&
+    CAFE_CONFIG.model.animation !== 'none';
   const HAS_FILTER  =
     !!CAFE_CONFIG.filter &&
     !!CAFE_CONFIG.filter.preset &&
@@ -100,6 +104,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   let bounce = 0;
   let offsetX = HAS_MODEL ? CAFE_CONFIG.model.offset.x : 0;
   let offsetY = HAS_MODEL ? CAFE_CONFIG.model.offset.y : 0;
+
+  // === Состояние анимации модели ===
+  let modelAnimation = null;
 
   // === Состояние фильтра ===
   let cameraFilter = null;
@@ -183,6 +190,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     );
   }
 
+  // === Анимация модели (опционально) ===
+  if (HAS_MODEL_ANIM) {
+    try {
+      const { createModelAnimation } = await import('./model-animation.js');
+      const animName = CAFE_CONFIG.model.animation;
+
+      let animationModule = null;
+      try {
+        animationModule = await import(`../../custom/assets/animations/${animName}.js`);
+      } catch (err) {
+        console.warn(
+          `[app] анимация "${animName}" не найдена в custom/assets/animations/, ` +
+          `модель будет статичной`, err
+        );
+      }
+
+      // Модель может ещё не загрузиться — ждём window.__AR_MODEL__
+      const waitModel = () => new Promise((resolve) => {
+        if (window.__AR_MODEL__) return resolve(window.__AR_MODEL__);
+        const t = setInterval(() => {
+          if (window.__AR_MODEL__) {
+            clearInterval(t);
+            resolve(window.__AR_MODEL__);
+          }
+        }, 50);
+      });
+
+      const readyModel = await waitModel();
+
+      modelAnimation = createModelAnimation({
+        model: readyModel,
+        animationModule,
+        enabled: false,   // активируется в onTargetFound
+      });
+
+      window.__AR_MODEL_ANIMATION__ = modelAnimation;
+    } catch (e) {
+      console.error('[app] анимация модели не подключена:', e);
+    }
+  }
+  // ==================================
+
   // === Плоскостной эффект от метки (опционально) ===
   if (HAS_OVERLAY) {
     try {
@@ -262,6 +311,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       bounce = Math.max(0, bounce - 0.03);
       model.position.y += Math.sin(bounce * Math.PI) * 0.15;
     }
+    // Сообщаем фабрике анимации актуальную базовую позицию
+    modelAnimation?.setBasePosition(model.position);
   }
 
   anchor.onTargetFound = () => {
@@ -273,11 +324,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (model) model.visible = true;
       shutterBtn.hidden = false;
       cameraFilter?.activate();
+      modelAnimation?.activate();
       trackGoal('target_activated');
     }
-    // Эффект активируется при каждом наведении метки,
-    // а не только при первом — иначе после onTargetLost
-    // он больше не появится.
     overlayEffect?.activate();
     overlay.hidden = false;
     anchor.group.visible = true;
@@ -287,7 +336,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   anchor.onTargetLost = () => {
     anchor.group.visible = false;
     overlayEffect?.deactivate();
-    // cameraFilter?.deactivate(); // раскомментировать, если нужно выключать фильтр при потере метки
+    // modelAnimation?.deactivate(); // раскомментировать, если нужно останавливать анимацию при потере метки
+    // cameraFilter?.deactivate();
   };
 
   contentApi = initContent({
@@ -396,6 +446,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (overlayEffect) overlayEffect.update(delta);
         if (mixer) mixer.update(delta);
         updateModelPosition();
+        if (modelAnimation) modelAnimation.update(delta);
         renderer.render(scene, camera);
         updateOverlayPosition();
       });

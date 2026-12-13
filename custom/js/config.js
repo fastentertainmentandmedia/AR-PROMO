@@ -13,17 +13,23 @@ export const CAFE_CONFIG = {
   // Метка MindAR
   targetSrc: './custom/assets/targets/targets.mind',
 
-  model: null,
-  /*
+  //model: null,
+ 
   // 3D-модель
   model: {
-    path: './custom/assets/models/duck.glb',
-    scale: 3.00,
-    rotation: { x: 0.00, y: 2.20, z: 0.00 },
-    screenPos: { x: 0.10, y: -0.35, z: -0.50 },
-    offset: { x: -0.58, y: -0.26 },
-  },
-*/
+    path: './custom/assets/models/dragon.glb',
+    scale: 1.0,
+    rotation: { x: 0, y: 0, z: 0 },
+    screenPos: { x: 0, y: -0.35, z: -0.50 },
+    offset: { x: 0, y: 0 },
+
+    // === Анимация модели ===
+    // 'none' или отсутствие — модель статична, model-animation.js
+    // не импортируется, ноль трафика.
+    // 'giftBox' — подключается custom/assets/animations/giftBox.js.
+    animation: 'giftBox',
+},
+
   // Слайды карусели (носитель контента)
   slides: [
     { title: 'Эспрессо',  text: 'Крепкий, 30 мл. Основной.',     color: '#6f4e37' },
@@ -41,7 +47,7 @@ export const CAFE_CONFIG = {
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'waterRipples',
+    effect: 'none',
     color: '#1ec926',      // базовый цвет (передаётся в uColor)
   },
 };

@@ -552,23 +552,37 @@ document.addEventListener('DOMContentLoaded', async () => {
         streamId: newVideo.srcObject?.id ?? null,
       });
 
+      // На мобильных браузерах THREE.VideoTexture привязывает механизм
+      // обновления кадров к video-элементу, переданному в конструктор.
+      // Поэтому после switchCamera() создаём новую текстуру, а не меняем image.
+      const previousTexture = videoTexture;
+      const nextTexture = new THREE.VideoTexture(newVideo);
+      nextTexture.minFilter = THREE.LinearFilter;
+      nextTexture.magFilter = THREE.LinearFilter;
+      nextTexture.generateMipmaps = false;
+      fitVideoTexture(nextTexture, newVideo, container);
+
       activeVideo = newVideo;
       debugVideo = newVideo;
+      debugVideoTexture = nextTexture;
+      videoTexture = nextTexture;
 
       newVideo.muted = true;
       newVideo.playsInline = true;
 
-      // Keep the existing THREE.VideoTexture instance. Only replace its source.
-      if (videoTexture) {
-        videoTexture.image = newVideo;
-        videoTexture.needsUpdate = true;
-        fitVideoTexture(videoTexture, newVideo, container);
+      // Перепривязываем тот объект, который фактически использует рендеринг.
+      if (cameraFilter) {
+        cameraFilter.setVideo?.(newVideo);
+        cameraFilter.setVideoTexture?.(nextTexture);
+      } else if (!TRANSPARENT_CANVAS) {
+        scene.background = nextTexture;
       }
 
-      // camera-filters.js owns its own reference to the video element.
-      cameraFilter?.setVideo?.(newVideo);
+      // Старая текстура больше не используется ни шейдером, ни фоном.
+      previousTexture?.dispose();
 
       logCameraState('video pipeline rebound after camera switch');
+      logRenderState('new VideoTexture attached after camera switch');
     },
     onSnapshot: () => trackGoal('photo_taken'),
   });

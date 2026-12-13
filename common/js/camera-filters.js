@@ -1,7 +1,7 @@
 // ============================================================
 // [FILE: common/js/camera-filters.js]
 // Универсальная фабрика фильтра камеры.
-// Поддерживает замену video-элемента при переключении камеры.
+// Поддерживает замену video-элемента и VideoTexture при переключении камеры.
 // ============================================================
 
 import * as THREE from 'three';
@@ -51,11 +51,12 @@ export function createCameraFilter({
   const presetIdleId = presetIdle === 'none' ? 0 : presetActiveId;
 
   let currentVideo = video;
+  let currentVideoTexture = videoTexture;
   let disposed = false;
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uTexture:      { value: videoTexture },
+      uTexture:      { value: currentVideoTexture },
       uTime:         { value: 0 },
       uPreset:       { value: presetIdleId },
       uVideoAspect:  { value: new THREE.Vector2(1, 1) },
@@ -91,25 +92,24 @@ export function createCameraFilter({
   function setVideo(newVideo) {
     if (!newVideo || newVideo === currentVideo || disposed) return false;
 
-    if (currentVideo) {
-      currentVideo.removeEventListener('loadedmetadata', onLoadedMetadata);
-    }
-
+    currentVideo?.removeEventListener('loadedmetadata', onLoadedMetadata);
     currentVideo = newVideo;
     currentVideo.addEventListener('loadedmetadata', onLoadedMetadata);
-
-    // Обновляем размеры сразу, а loadedmetadata повторно обновит их,
-    // если браузер ещё не получил размеры нового потока.
     updateAspects();
+    return true;
+  }
 
+  function setVideoTexture(newTexture) {
+    if (!newTexture || newTexture === currentVideoTexture || disposed) return false;
+
+    currentVideoTexture = newTexture;
+    material.uniforms.uTexture.value = newTexture;
+    material.uniformsNeedUpdate = true;
     return true;
   }
 
   updateAspects();
-
-  if (currentVideo) {
-    currentVideo.addEventListener('loadedmetadata', onLoadedMetadata);
-  }
+  currentVideo?.addEventListener('loadedmetadata', onLoadedMetadata);
 
   const ro = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver(updateAspects)
@@ -122,7 +122,9 @@ export function createCameraFilter({
     material,
     presetName: preset,
     setVideo,
+    setVideoTexture,
     getVideo: () => currentVideo,
+    getVideoTexture: () => currentVideoTexture,
     setPresetActive() {
       material.uniforms.uPreset.value = presetActiveId;
     },
@@ -147,7 +149,6 @@ export function createCameraFilter({
 
       ro?.disconnect();
       currentVideo?.removeEventListener('loadedmetadata', onLoadedMetadata);
-
       scene.remove(mesh);
       mesh.geometry.dispose();
       material.dispose();

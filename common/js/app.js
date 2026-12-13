@@ -481,7 +481,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         scene.background = videoTexture;
       }
 
-      scanHint.hidden = false;
+      scanHint.hidden = CAFE_CONFIG.scanHint === false;
 
       setTimeout(() => {
         renderer.setSize(container.clientWidth, container.clientHeight, false);

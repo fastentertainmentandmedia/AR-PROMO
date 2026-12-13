@@ -8,25 +8,42 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #000;
+  background: transparent;
 }
 
-/* Видео и canvas камеры — на весь экран */
-#ar-container video,
+/* Видео камеры — на весь экран, поверх инлайн-стилей MindAR */
+#ar-container video {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  transform: none !important;
+  z-index: 10 !important;
+}
+
+/* Canvas — поверх оверлея, прозрачный, клики сквозь */
 #ar-container canvas {
   position: absolute;
   top: 0;
   left: 0;
   width: 100% !important;
   height: 100% !important;
-  object-fit: cover;
+  z-index: 30;
+  pointer-events: none;
 }
 
-/* Оверлей для носителя контента */
+/* HTML-оверлей — под canvas, но кликабелен */
 .ar-overlay {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 10;
+  z-index: 20;
 }
 .ar-overlay[hidden] { display: none; }
+
+/* Кнопка затвора — выше canvas */
+.shutter-btn {
+  z-index: 40;
+}

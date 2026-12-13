@@ -27,7 +27,7 @@ export const CAFE_CONFIG = {
   // false или поле отсутствует — видео рисуется в canvas (как сейчас).
   // Несовместимо с filter.preset !== 'none': фильтр рисует видео-плоскость.
   renderer: {
-    transparent: false,
+    transparent: true,
   },
 
   // === Модели / картинки ===
@@ -37,9 +37,9 @@ export const CAFE_CONFIG = {
   model: {
     type: 'model',
     path: './custom/assets/models/dragon.glb',
-    placement: 'anchor',
-    scale: 5.0,
-    rotation: { x: Math.PI / 2, y: 0, z: 0 },
+    placement: 'screen',
+    scale: 15.0,
+    rotation: { x: 0, y: 0, z: 0 },
     anchorPos: { x: 0, y: 0, z: 0 },
     animation: 'giftBox',
     screenPos: { x: 0, y: -0.35, z: -0.50 },
@@ -57,7 +57,7 @@ export const CAFE_CONFIG = {
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'none',
-    color: '#1ec926',
+    effect: 'none', // waterRipples
+    color: '#f0e443',
   },
 };

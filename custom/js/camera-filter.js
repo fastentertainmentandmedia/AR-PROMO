@@ -1,20 +1,22 @@
 // ============================================================
 // [FILE: custom/js/camera-filter.js]
-// Фильтр на видео камеры с корректным object-fit: cover.
-// Не затрагивает 3D-модель и HTML-оверлей.
+// Данные фильтра камеры: пресеты + GLSL-шейдеры.
+// Материал и меш создаёт app.js (createCameraFilter).
+// Экспорты: PRESETS, VERTEX_SHADER, FRAGMENT_SHADER.
+// initCameraFilter оставлен для обратной совместимости.
 // ============================================================
 
 import * as THREE from 'three';
 
-const PRESETS = {
-  none:  0,
-  sepia: 1,
-  mono:  2,
-  warm:  3,
-  cool:  4,
+export const PRESETS = {
+  none:     0,
+  sepia:    1,
+  mono:     2,
+  neonAsia: 3,
+  mosaic:   4,   // витраж: кусочки разной формы, полупрозрачные
 };
 
-const VERTEX = /* glsl */`
+export const VERTEX_SHADER = /* glsl */`
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -22,35 +24,136 @@ const VERTEX = /* glsl */`
   }
 `;
 
-const FRAGMENT = /* glsl */`
+export const FRAGMENT_SHADER = /* glsl */`
   uniform sampler2D uTexture;
   uniform float uTime;
   uniform int uPreset;
-  uniform vec2 uVideoAspect;   // videoWidth / videoHeight
-  uniform vec2 uScreenAspect;  // canvasWidth / canvasHeight
+  uniform vec2 uVideoAspect;
+  uniform vec2 uScreenAspect;
   varying vec2 vUv;
 
-  // UV-коррекция под object-fit: cover
+  // ============================================================
+  // ПАРАМЕТРЫ MOSAIC — крутите здесь
+  // ============================================================
+const float MOSAIC_CELLS_Y     = 36.0;   // плотность по вертикали
+const float MOSAIC_GROUT_WIDTH = 0.08;   // толщина шва
+const float MOSAIC_SATURATION  = 1.3;    // сильная насыщенность — стекло «цветное»
+const float MOSAIC_BRIGHTNESS  = 1.0;    // чуть темнее оригинала — плотнее
+const vec3  MOSAIC_GROUT_COLOR = vec3(0.04, 0.04, 0.05); // почти чёрный шов
+const float MOSAIC_VARIATION   = 0.08;   // заметный разброс между кусочками
+const float MOSAIC_OFFSET      = 0.9;    // рваная форма кусочков
+  // ============================================================
+
   vec2 coverUV(vec2 uv) {
     float videoA = uVideoAspect.x / uVideoAspect.y;
     float screenA = uScreenAspect.x / uScreenAspect.y;
     vec2 scale = vec2(1.0);
 
     if (videoA > screenA) {
-      // видео шире экрана — обрезаем по бокам
       scale.x = screenA / videoA;
     } else {
-      // видео выше экрана — обрезаем сверху/снизу
       scale.y = videoA / screenA;
     }
 
-    // центрируем
-    return (uv - 0.5) * scale + 0.5;
+    vec2 out_uv = (uv - 0.5) * scale + 0.5;
+    return clamp(out_uv, vec2(0.0), vec2(1.0));
   }
 
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  vec2 hash2(vec2 p) {
+    return fract(sin(vec2(
+      dot(p, vec2(127.1, 311.7)),
+      dot(p, vec2(269.5, 183.3))
+    )) * 43758.5453123);
+  }
+
+  vec3 applyNeonAsia(vec3 color, vec2 uv, float time) {
+    vec3 shadows    = vec3(0.05, 0.25, 0.95);
+    vec3 highlights = vec3(0.65, 0.15, 0.95);
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+
+    vec3 toned = mix(shadows, highlights, smoothstep(0.15, 0.85, luma));
+    color = mix(color, toned, 0.45);
+
+    float gray = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(gray), color, 1.5);
+    color = clamp((color - 0.5) * 1.2 + 0.5, 0.0, 1.0);
+
+    float pulse = 0.5 + 0.5 * sin(time * 2.5);
+    vec3 glow = max(color - 0.55, 0.0) * (1.5 + pulse * 0.8);
+    color += glow * vec3(0.3, 0.6, 1.0);
+
+    float wave1 = sin(uv.y * 12.0 + time * 1.8) * 0.5 + 0.5;
+    float wave2 = sin(uv.x * 9.0 - time * 1.3) * 0.5 + 0.5;
+    float waves = pow(wave1 * wave2, 6.0);
+    vec3 waveColor = mix(vec3(0.1, 0.6, 1.0), vec3(0.8, 0.2, 1.0), wave1);
+    color += waves * waveColor * (0.25 + 0.25 * pulse);
+
+    float dist = distance(uv, vec2(0.5));
+    float vignette = smoothstep(0.85, 0.35, dist);
+    color *= mix(0.78, 1.0, vignette);
+
+    return clamp(color, 0.0, 1.0);
+  }
+
+vec3 applyMosaic(vec3 originalColor, vec2 screenUv) {
+  float screenA = uScreenAspect.x / uScreenAspect.y;
+  float cellsX = MOSAIC_CELLS_Y * screenA;
+
+  vec2 grid = screenUv * vec2(cellsX, MOSAIC_CELLS_Y);
+  vec2 cell = floor(grid);
+
+  float d1 = 8.0;
+  float d2 = 8.0;
+  vec2 bestCenter = vec2(0.0);
+
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 neighbor = cell + vec2(float(x), float(y));
+      vec2 offset = hash2(neighbor) * MOSAIC_OFFSET + (1.0 - MOSAIC_OFFSET) * 0.5;
+      vec2 center = neighbor + offset;
+      float d = length(grid - center);
+
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+        bestCenter = center;
+      } else if (d < d2) {
+        d2 = d;
+      }
+    }
+  }
+
+  float border = d2 - d1;
+  float isGlass = smoothstep(0.0, MOSAIC_GROUT_WIDTH, border);
+
+  // Цвет стекла — из ЦЕНТРА ячейки в исходном изображении.
+  // Возвращаем центр обратно в UV-пространство через coverUV.
+  vec2 centerGrid = bestCenter / vec2(cellsX, MOSAIC_CELLS_Y);
+  vec2 centerUV = coverUV(centerGrid);
+  vec3 cellColor = texture2D(uTexture, centerUV).rgb;
+
+  // Насыщенность и яркость
+  float luma = dot(cellColor, vec3(0.299, 0.587, 0.114));
+  cellColor = mix(vec3(luma), cellColor, MOSAIC_SATURATION);
+  cellColor = clamp(cellColor * MOSAIC_BRIGHTNESS, 0.0, 1.0);
+
+  // Вариация яркости между кусочками
+  float variation = hash(cell) * MOSAIC_VARIATION - MOSAIC_VARIATION * 0.5;
+  cellColor *= (1.0 + variation);
+
+  vec3 result = mix(MOSAIC_GROUT_COLOR, cellColor, isGlass);
+  return result;
+}
+
   void main() {
-    vec2 uv = coverUV(vUv);
+    vec2 screenUv = vUv;
+    vec2 uv = coverUV(screenUv);
     vec4 color = texture2D(uTexture, uv);
+    vec3 original = color.rgb;
 
     if (uPreset == 1) {
       float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));
@@ -59,24 +162,27 @@ const FRAGMENT = /* glsl */`
       float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));
       color.rgb = vec3(clamp((gray - 0.5) * 1.2 + 0.5, 0.0, 1.0));
     } else if (uPreset == 3) {
-      color.rgb *= vec3(1.05, 1.0, 0.88);
-      color.rgb = pow(color.rgb, vec3(1.1, 1.05, 1.0));
+      color.rgb = applyNeonAsia(color.rgb, screenUv, uTime);
     } else if (uPreset == 4) {
-      color.rgb *= vec3(0.92, 0.98, 1.08);
-      color.rgb = pow(color.rgb, vec3(1.0, 1.05, 1.1));
+      color.rgb = applyMosaic(original, screenUv);
     }
 
-    if (uPreset != 0) {
-      float dist = distance(vUv, vec2(0.5));
+    if (uPreset == 1 || uPreset == 2) {
+      float dist = distance(screenUv, vec2(0.5));
       float vignette = smoothstep(0.8, 0.4, dist);
       color.rgb *= mix(0.7, 1.0, vignette);
     }
 
-    gl_FragColor = color;
+    gl_FragColor = vec4(color.rgb, 1.0);
   }
 `;
 
-export function initCameraFilter({ scene, videoTexture, video, container, preset = 'warm' }) {
+// ============================================================
+// Обратная совместимость: старый initCameraFilter.
+// app.js его больше не использует, но если где-то остался
+// вызов — он продолжит работать.
+// ============================================================
+export function initCameraFilter({ scene, videoTexture, video, container, preset = 'none' }) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTexture:     { value: videoTexture },
@@ -85,10 +191,11 @@ export function initCameraFilter({ scene, videoTexture, video, container, preset
       uVideoAspect: { value: new THREE.Vector2(1, 1) },
       uScreenAspect:{ value: new THREE.Vector2(1, 1) },
     },
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
+    vertexShader: VERTEX_SHADER,
+    fragmentShader: FRAGMENT_SHADER,
     depthTest: false,
     depthWrite: false,
+    transparent: true,
   });
 
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -96,7 +203,6 @@ export function initCameraFilter({ scene, videoTexture, video, container, preset
   mesh.renderOrder = -1;
   scene.add(mesh);
 
-  // Обновляем аспекты: при старте, при resize, при изменении размеров видео
   function updateAspects() {
     const vw = video?.videoWidth || 1;
     const vh = video?.videoHeight || 1;
@@ -107,11 +213,9 @@ export function initCameraFilter({ scene, videoTexture, video, container, preset
   }
   updateAspects();
 
-  // resize контейнера
   const ro = new ResizeObserver(updateAspects);
   ro.observe(container);
 
-  // loadedmetadata видео (когда videoWidth/videoHeight станут известны)
   if (video) {
     video.addEventListener('loadedmetadata', updateAspects);
   }

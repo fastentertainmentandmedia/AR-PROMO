@@ -85,3 +85,62 @@
   background: #333333;
   transform: scale(1.2);
 }
+
+/* ============================================================
+   [FILE: custom/css/carousel.css]
+   ... (всё что выше — без изменений) ...
+   ============================================================ */
+
+/* ---------- Эффект парения + дыхания ---------- */
+
+.ar-carousel {
+  /* ... существующие свойства ... */
+
+  /* Плавная "жизнь": вертикальное покачивание + лёгкое дыхание масштаба */
+  animation:
+    ar-float 6s ease-in-out infinite,
+    ar-breathe 6s ease-in-out infinite;
+
+  /* Плавный переход на случай hover-паузы */
+  transition: box-shadow 0.3s ease, filter 0.3s ease;
+  will-change: translate, scale, box-shadow;
+}
+
+/* Парение: чистый translate по Y, без вращения */
+@keyframes ar-float {
+  0%, 100% { translate: 0 0; }
+  50%      { translate: 0 -8px; }
+}
+
+/* Дыхание: едва заметный scale + мягкая тень */
+@keyframes ar-breathe {
+  0%, 100% {
+    scale: 1;
+    box-shadow:
+      0 4px 20px rgba(0, 0, 0, 0.15),
+      0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+  50% {
+    scale: 1.015;
+    box-shadow:
+      0 10px 32px rgba(0, 0, 0, 0.18),
+      0 2px 6px rgba(0, 0, 0, 0.10);
+  }
+}
+
+/* Наведение: "ловим" парящую карточку — анимация замирает,
+   тень усиливается, курсор явно чувствует отклик */
+.ar-carousel:hover {
+  animation-play-state: paused;
+  box-shadow:
+    0 14px 40px rgba(0, 0, 0, 0.22),
+    0 3px 8px rgba(0, 0, 0, 0.12);
+}
+
+/* Уважаем prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .ar-carousel {
+    animation: none;
+    transition: none;
+  }
+}

@@ -1,6 +1,7 @@
 /* ============================================================
    [FILE: common/css/camera-buttons.css]
-   Структура кнопки затвора. Внешний вид — в custom/css/theme.css.
+   Кнопки камеры. Внешний вид затвора может переопределяться
+   в custom/css/theme.css.
    ============================================================ */
 
 .shutter-btn {
@@ -19,5 +20,34 @@
   transition: transform 0.15s ease, background 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
-.shutter-btn:active { transform: translateX(-50%) scale(0.92); }
-.shutter-btn[hidden] { display: none; }
+
+.shutter-btn:active {
+  transform: translateX(-50%) scale(0.92);
+}
+
+.shutter-btn[hidden] {
+  display: none;
+}
+
+/* Кнопка переключения находится справа от затвора.
+   Селектор повышенной специфичности защищает позиционирование
+   от общих правил .shutter-btn в пользовательской теме. */
+.shutter-btn.camera-switch-btn {
+  left: auto;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: 36px;
+  width: 52px;
+  height: 52px;
+  transform: none;
+  padding: 0;
+}
+
+.shutter-btn.camera-switch-btn:active {
+  transform: scale(0.92);
+}
+
+.shutter-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  pointer-events: none;
+}

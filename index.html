@@ -42,7 +42,28 @@
       </div>
     </div>
 
+    <!-- Обе кнопки скрыты до первого распознавания метки. -->
     <button id="shutterBtn" class="shutter-btn" hidden aria-label="Сделать снимок">📸</button>
+
+    <button
+      id="cameraSwitchBtn"
+      class="shutter-btn camera-switch-btn"
+      hidden
+      type="button"
+      aria-label="Переключить камеру"
+      title="Переключить камеру"
+    >
+      <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true">
+        <path
+          d="M20 7v5h-5M4 17v-5h5M5.5 9a7 7 0 0 1 11.8-2L20 12M4 12l2.7 5a7 7 0 0 0 11.8-2"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
 
     <canvas id="snapshotCanvas" style="display:none;"></canvas>
   </div>
@@ -66,6 +87,6 @@
   <script type="module" src="./common/js/app.js"></script>
 
   <!-- DEBUG: раскомментировать для lil-gui. В продакшене — закомментировано. -->
-<!-- <script type="module" src="./common/js/debug.js"></script> -->
+  <!-- <script type="module" src="./common/js/debug.js"></script> -->
 </body>
 </html>

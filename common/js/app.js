@@ -65,6 +65,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const overlay = document.getElementById('ar-overlay');
   const scanHint = document.getElementById('scanHint');
   const shutterBtn = document.getElementById('shutterBtn');
+  const cameraSwitchBtn = document.getElementById('cameraSwitchBtn');
   const snapshotCanvas = document.getElementById('snapshotCanvas');
 
   const mindarThree = new MindARThree({
@@ -413,7 +414,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cx = container.clientWidth / 2;
       const cy = container.clientHeight / 2;
       contentApi?.setFixedPosition(cx, cy);
+      // Обе кнопки появляются только после первого распознавания метки.
       shutterBtn.hidden = false;
+      cameraSwitchBtn.hidden = false;
       cameraFilter?.activate();
       trackGoal('target_activated');
     }
@@ -447,6 +450,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initCameraControls({
     renderer, scene, camera, container,
     button: shutterBtn,
+    switchButton: cameraSwitchBtn,
+    mindarThree,
     snapshotCanvas,
     onSnapshot: () => trackGoal('photo_taken'),
   });

@@ -18,6 +18,29 @@ export function initCameraControls({
     snapshotCanvas.width = w;
     snapshotCanvas.height = h;
     const ctx = snapshotCanvas.getContext('2d');
+
+    // 1. Сначала видео камеры (фон снимка)
+    const video = container.querySelector('video');
+    if (video && video.videoWidth && video.videoHeight) {
+      // object-fit: cover — как в CSS
+      const va = video.videoWidth / video.videoHeight;
+      const sa = w / h;
+      let dw, dh, dx, dy;
+      if (va > sa) {
+        dh = h;
+        dw = h * va;
+        dx = (w - dw) / 2;
+        dy = 0;
+      } else {
+        dw = w;
+        dh = w / va;
+        dx = 0;
+        dy = (h - dh) / 2;
+      }
+      ctx.drawImage(video, dx, dy, dw, dh);
+    }
+
+    // 2. Потом 3D-объекты (прозрачный canvas поверх видео)
     ctx.drawImage(renderer.domElement, 0, 0, w, h);
 
     snapshotCanvas.toBlob(async (blob) => {

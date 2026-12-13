@@ -2,15 +2,14 @@
 // [FILE: common/js/app.js]
 // Точка входа. Загружает конфиг, инициализирует MindAR,
 // подключает носитель контента, кнопку затвора, аналитику.
-// Фильтр камеры, 3D-модель, анимация модели и плоскостной эффект —
-// опциональные модули из custom/.
+// Фильтр камеры, модели (массив), анимации моделей, плоскостной
+// эффект и карусель — опциональные модули из custom/.
 // ============================================================
 
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-image-three';
 
 import { CAFE_CONFIG } from '../../custom/js/config.js';
-import { initContent } from '../../custom/js/content-carousel.js';
 import { initCameraControls } from './camera-controls.js';
 import { initIntroModal } from './intro-modal.js';
 import { setCounterId, setClient, getClient, trackGoal } from './analytics.js';
@@ -84,12 +83,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const clock = new THREE.Clock();
 
   // === Флаги опциональных модулей ===
-  const HAS_MODEL   = !!CAFE_CONFIG.model;
-  const HAS_MODEL_ANIM =
-    HAS_MODEL &&
-    !!CAFE_CONFIG.model.animation &&
-    CAFE_CONFIG.model.animation !== 'none';
-  const HAS_FILTER  =
+  const modelsConfig = Array.isArray(CAFE_CONFIG.models)
+    ? CAFE_CONFIG.models
+    : (CAFE_CONFIG.model ? [{ placement: 'anchor', ...CAFE_CONFIG.model }] : []);
+  const HAS_MODELS = modelsConfig.length > 0;
+
+  const HAS_FILTER =
     !!CAFE_CONFIG.filter &&
     !!CAFE_CONFIG.filter.preset &&
     CAFE_CONFIG.filter.preset !== 'none';
@@ -98,15 +97,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     !!CAFE_CONFIG.overlay.effect &&
     CAFE_CONFIG.overlay.effect !== 'none';
 
-  // === Состояние модели ===
-  let mixer = null;
-  let model = null;
-  let bounce = 0;
-  let offsetX = HAS_MODEL ? CAFE_CONFIG.model.offset.x : 0;
-  let offsetY = HAS_MODEL ? CAFE_CONFIG.model.offset.y : 0;
+  // Карусель: включена, если в конфиге явно не false.
+  // Обратная совместимость: поле отсутствует — включена.
+  const HAS_CAROUSEL = CAFE_CONFIG.carousel !== false;
 
-  // === Состояние анимации модели ===
-  let modelAnimation = null;
+  // === Инстансы моделей ===
+  const modelInstances = [];
 
   // === Состояние фильтра ===
   let cameraFilter = null;
@@ -114,8 +110,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // === Состояние плоскостного эффекта ===
   let overlayEffect = null;
 
-  // === Загрузка модели (опционально) ===
-  if (HAS_MODEL) {
+  // === Загрузка моделей (опционально, массив) ===
+  if (HAS_MODELS) {
     const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
       import('three/addons/loaders/DRACOLoader.js'),
@@ -123,114 +119,140 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(dracoLoader);
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
 
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-
-    let gestureActive = false;
-    let startX = 0, startY = 0, startOffsetX = 0, startOffsetY = 0;
-
-    function hitModel(clientX, clientY) {
-      if (!model || !model.visible) return false;
-      const rect = container.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      return raycaster.intersectObject(model, true).length > 0;
+    const gltfCache = new Map();
+    function loadGltf(path) {
+      if (gltfCache.has(path)) return gltfCache.get(path);
+      const promise = new Promise((resolve, reject) => {
+        gltfLoader.load(path, resolve, undefined, reject);
+      });
+      gltfCache.set(path, promise);
+      return promise;
     }
 
-    container.addEventListener('pointerdown', (event) => {
-      if (!model || !model.visible) return;
-      if (!hitModel(event.clientX, event.clientY)) return;
-      gestureActive = true;
-      startX = event.clientX;
-      startY = event.clientY;
-      startOffsetX = offsetX;
-      startOffsetY = offsetY;
-    });
+    for (const cfg of modelsConfig) {
+      const placement = cfg.placement === 'screen' ? 'screen' : 'anchor';
+      const scale = cfg.scale ?? 1;
+      const rotation = cfg.rotation ?? { x: 0, y: 0, z: 0 };
+      const offset = cfg.offset ?? { x: 0, y: 0 };
 
-    window.addEventListener('pointermove', (event) => {
-      if (!gestureActive) return;
-      const rect = container.getBoundingClientRect();
-      offsetX = startOffsetX + (event.clientX - startX) / rect.width * 2;
-      offsetY = startOffsetY - (event.clientY - startY) / rect.height * 2;
-    });
+      let object = null;
+      let mixer = null;
 
-    window.addEventListener('pointerup', () => { gestureActive = false; });
+      try {
+        const gltf = await loadGltf(cfg.path);
 
-    loader.load(
-      CAFE_CONFIG.model.path,
-      (gltf) => {
-        model = gltf.scene;
-        model.scale.setScalar(CAFE_CONFIG.model.scale);
-        model.rotation.set(
-          CAFE_CONFIG.model.rotation.x,
-          CAFE_CONFIG.model.rotation.y,
-          CAFE_CONFIG.model.rotation.z
-        );
-        model.visible = false;
-        scene.add(model);
-
-        if (gltf.animations?.length > 0) {
-          mixer = new THREE.AnimationMixer(model);
-          mixer.clipAction(gltf.animations[0]).play();
+        const existing = modelInstances.find(m => m.config.path === cfg.path);
+        if (existing) {
+          object = existing.object.clone(true);
+        } else {
+          object = gltf.scene;
+          object.scale.setScalar(scale);
+          object.rotation.set(rotation.x, rotation.y, rotation.z);
         }
 
-        window.__AR_MODEL__ = model;
-        window.__AR_MODEL_STATE__ = {
-          offsetX, offsetY,
-          screenPos: CAFE_CONFIG.model.screenPos,
-          applyOffsets: (x, y) => { offsetX = x; offsetY = y; },
-        };
-      },
-      undefined,
-      (err) => console.error('[app] модель не загружена:', err)
-    );
-  }
+        object.visible = placement === 'screen';
 
-  // === Анимация модели (опционально) ===
-  if (HAS_MODEL_ANIM) {
-    try {
-      const { createModelAnimation } = await import('./model-animation.js');
-      const animName = CAFE_CONFIG.model.animation;
+        if (placement === 'anchor') {
+          anchor.group.add(object);
+          const ap = cfg.anchorPos ?? { x: 0, y: 0, z: 0 };
+          object.position.set(ap.x, ap.y, ap.z);
+        } else {
+          scene.add(object);
+        }
 
-      let animationModule = null;
-      try {
-        animationModule = await import(`../../custom/assets/animations/${animName}.js`);
+        if (gltf.animations?.length > 0 && !existing) {
+          mixer = new THREE.AnimationMixer(object);
+          mixer.clipAction(gltf.animations[0]).play();
+        }
       } catch (err) {
-        console.warn(
-          `[app] анимация "${animName}" не найдена в custom/assets/animations/, ` +
-          `модель будет статичной`, err
-        );
+        console.error(`[app] модель "${cfg.path}" не загружена:`, err);
+        continue;
       }
 
-      // Модель может ещё не загрузиться — ждём window.__AR_MODEL__
-      const waitModel = () => new Promise((resolve) => {
-        if (window.__AR_MODEL__) return resolve(window.__AR_MODEL__);
-        const t = setInterval(() => {
-          if (window.__AR_MODEL__) {
-            clearInterval(t);
-            resolve(window.__AR_MODEL__);
-          }
-        }, 50);
-      });
+      const instance = {
+        config: cfg,
+        object,
+        placement,
+        mixer,
+        animation: null,
+        offsetX: offset.x,
+        offsetY: offset.y,
+      };
 
-      const readyModel = await waitModel();
+      if (placement === 'screen') {
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let gestureActive = false;
+        let startX = 0, startY = 0, startOffsetX = 0, startOffsetY = 0;
 
-      modelAnimation = createModelAnimation({
-        model: readyModel,
-        animationModule,
-        enabled: false,   // активируется в onTargetFound
-      });
+        function hitObject(clientX, clientY) {
+          if (!object.visible) return false;
+          const rect = container.getBoundingClientRect();
+          pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+          pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointer, camera);
+          return raycaster.intersectObject(object, true).length > 0;
+        }
 
-      window.__AR_MODEL_ANIMATION__ = modelAnimation;
-    } catch (e) {
-      console.error('[app] анимация модели не подключена:', e);
+        container.addEventListener('pointerdown', (event) => {
+          if (!object.visible) return;
+          if (!hitObject(event.clientX, event.clientY)) return;
+          gestureActive = true;
+          startX = event.clientX;
+          startY = event.clientY;
+          startOffsetX = instance.offsetX;
+          startOffsetY = instance.offsetY;
+        });
+
+        window.addEventListener('pointermove', (event) => {
+          if (!gestureActive) return;
+          const rect = container.getBoundingClientRect();
+          instance.offsetX = startOffsetX + (event.clientX - startX) / rect.width * 2;
+          instance.offsetY = startOffsetY - (event.clientY - startY) / rect.height * 2;
+        });
+
+        window.addEventListener('pointerup', () => { gestureActive = false; });
+      }
+
+      modelInstances.push(instance);
     }
+
+    const hasAnyAnimation = modelInstances.some(
+      inst => inst.config.animation && inst.config.animation !== 'none'
+    );
+
+    if (hasAnyAnimation) {
+      const { createModelAnimation } = await import('./model-animation.js');
+
+      for (const inst of modelInstances) {
+        const animName = inst.config.animation;
+        if (!animName || animName === 'none') continue;
+
+        let animationModule = null;
+        try {
+          animationModule = await import(`../../custom/assets/animations/${animName}.js`);
+        } catch (err) {
+          console.warn(
+            `[app] анимация "${animName}" не найдена для модели "${inst.config.path}", ` +
+            `модель будет статичной`, err
+          );
+          continue;
+        }
+
+        inst.animation = createModelAnimation({
+          model: inst.object,
+          animationModule,
+          enabled: false,
+        });
+      }
+    }
+
+    window.__AR_MODELS__ = modelInstances;
   }
-  // ==================================
+  // ==============================================
 
   // === Плоскостной эффект от метки (опционально) ===
   if (HAS_OVERLAY) {
@@ -265,14 +287,38 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   // ============================================
 
+  // === Карусель (опционально) ===
+  // Инициализируется ДО anchor.onTargetFound, чтобы contentApi был готов
+  // к моменту первого колбэка. При HAS_CAROUSEL=false — не импортируется.
   let contentActivated = false;
   let contentApi = null;
+
+  if (HAS_CAROUSEL) {
+    try {
+      const { initContent } = await import('../../custom/js/content-carousel.js');
+      contentApi = initContent({
+        overlay,
+        config: CAFE_CONFIG,
+        trackGoal,
+      });
+    } catch (e) {
+      console.error('[app] карусель не подключена:', e);
+    }
+  }
+
+  // Если карусели нет — оверлей не нужен вовсе.
+  if (!HAS_CAROUSEL) {
+    overlay.hidden = true;
+  }
+  // ============================================
 
   const tempVec = new THREE.Vector3();
   let smoothX = null, smoothY = null;
 
   function updateOverlayPosition() {
+    if (!HAS_CAROUSEL) return;
     if (!contentApi) return;
+
     if (contentActivated) {
       overlay.hidden = false;
       contentApi.reposition?.();
@@ -299,20 +345,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     contentApi.setScreenPosition(smoothX, smoothY);
   }
 
-  function updateModelPosition() {
-    if (!model || !model.visible) return;
-    const pos = new THREE.Vector3(
-      CAFE_CONFIG.model.screenPos.x + offsetX,
-      CAFE_CONFIG.model.screenPos.y + offsetY,
-      CAFE_CONFIG.model.screenPos.z
-    );
-    model.position.copy(pos).unproject(camera);
-    if (bounce > 0) {
-      bounce = Math.max(0, bounce - 0.03);
-      model.position.y += Math.sin(bounce * Math.PI) * 0.15;
+  function updateAllModelPositions() {
+    for (const inst of modelInstances) {
+      if (!inst.object.visible) continue;
+
+      if (inst.placement === 'screen') {
+        const sp = inst.config.screenPos ?? { x: 0, y: 0, z: -0.5 };
+        const pos = new THREE.Vector3(
+          sp.x + inst.offsetX,
+          sp.y + inst.offsetY,
+          sp.z
+        );
+        inst.object.position.copy(pos).unproject(camera);
+      }
+      // anchor: позиция локальная, задана при создании — не трогаем
+
+      inst.animation?.setBasePosition(inst.object.position);
     }
-    // Сообщаем фабрике анимации актуальную базовую позицию
-    modelAnimation?.setBasePosition(model.position);
   }
 
   anchor.onTargetFound = () => {
@@ -321,14 +370,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cx = container.clientWidth / 2;
       const cy = container.clientHeight / 2;
       contentApi?.setFixedPosition(cx, cy);
-      if (model) model.visible = true;
       shutterBtn.hidden = false;
       cameraFilter?.activate();
-      modelAnimation?.activate();
       trackGoal('target_activated');
     }
+
+    for (const inst of modelInstances) {
+      if (inst.placement === 'anchor') {
+        inst.object.visible = true;
+        inst.animation?.activate();
+      }
+    }
+
     overlayEffect?.activate();
-    overlay.hidden = false;
+    if (HAS_CAROUSEL) overlay.hidden = false;
     anchor.group.visible = true;
     scanHint.hidden = true;
   };
@@ -336,15 +391,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   anchor.onTargetLost = () => {
     anchor.group.visible = false;
     overlayEffect?.deactivate();
-    // modelAnimation?.deactivate(); // раскомментировать, если нужно останавливать анимацию при потере метки
+
+    for (const inst of modelInstances) {
+      if (inst.placement === 'anchor') {
+        inst.object.visible = false;
+        inst.animation?.deactivate();
+      }
+    }
     // cameraFilter?.deactivate();
   };
-
-  contentApi = initContent({
-    overlay,
-    config: CAFE_CONFIG,
-    trackGoal,
-  });
 
   initCameraControls({
     renderer, scene, camera, container,
@@ -392,7 +447,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       videoTexture.magFilter = THREE.LinearFilter;
       fitVideoTexture(videoTexture, video, container);
 
-      // === Фильтр камеры (опционально) ===
       if (HAS_FILTER) {
         try {
           const { createCameraFilter } = await import('./camera-filters.js');
@@ -420,12 +474,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           window.__AR_CAMERA_FILTER__ = cameraFilter;
         } catch (e) {
           console.error('[app] фильтр камеры не подключён:', e);
-          scene.background = videoTexture;
+          renderer.setClearColor(0x000000, 0);
+          //scene.background = videoTexture;
         }
       } else {
         scene.background = videoTexture;
       }
-      // ====================================
 
       scanHint.hidden = false;
 
@@ -444,9 +498,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const delta = clock.getDelta();
         if (cameraFilter) cameraFilter.update(delta);
         if (overlayEffect) overlayEffect.update(delta);
-        if (mixer) mixer.update(delta);
-        updateModelPosition();
-        if (modelAnimation) modelAnimation.update(delta);
+
+        for (const inst of modelInstances) {
+          if (inst.mixer) inst.mixer.update(delta);
+        }
+
+        updateAllModelPositions();
+
+        for (const inst of modelInstances) {
+          if (inst.animation) inst.animation.update(delta);
+        }
+
         renderer.render(scene, camera);
         updateOverlayPosition();
       });

@@ -13,21 +13,25 @@ export const CAFE_CONFIG = {
   // Метка MindAR
   targetSrc: './custom/assets/targets/targets.mind',
 
+    // === Карусель ===
+  // false — карусель не подключается: content-carousel.js не импортируется,
+  //         DOM не создаётся, ноль трафика.
+  // true  — карусель подключается (slides ниже).
+  carousel: false,
+
   //model: null,
  
   // 3D-модель
   model: {
     path: './custom/assets/models/dragon.glb',
-    scale: 1.0,
-    rotation: { x: 0, y: 0, z: 0 },
+    placement: 'anchor', // screen, anchor
+    scale: 5.0,
+    rotation: { x: Math.PI / 2, y: 0, z: 0 },
+    anchorPos: { x: 0, y: 0, z: 0 },
+    animation: 'none', //none giftBox
     screenPos: { x: 0, y: -0.35, z: -0.50 },
     offset: { x: 0, y: 0 },
 
-    // === Анимация модели ===
-    // 'none' или отсутствие — модель статична, model-animation.js
-    // не импортируется, ноль трафика.
-    // 'giftBox' — подключается custom/assets/animations/giftBox.js.
-    animation: 'giftBox',
 },
 
   // Слайды карусели (носитель контента)
@@ -47,7 +51,7 @@ export const CAFE_CONFIG = {
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'none',
+    effect: 'waterRipples', // waterRipples neonPulse
     color: '#1ec926',      // базовый цвет (передаётся в uColor)
   },
 };

@@ -49,7 +49,7 @@ export function createOverlayEffect({
     vertexShader,
     fragmentShader,
     transparent: true,
-    depthTest: false,
+    depthTest: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });

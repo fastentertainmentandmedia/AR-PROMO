@@ -81,6 +81,95 @@ document.addEventListener('DOMContentLoaded', async () => {
   const { renderer, scene, camera } = mindarThree;
   const anchor = mindarThree.addAnchor(0);
 
+  // ============================================================
+  // CAMERA / WEBGL DEBUG
+  // Включено постоянно на время диагностики.
+  // В консоли доступны window.__AR_DEBUG__.logCameraState()
+  // и window.__AR_DEBUG__.logRenderState().
+  // ============================================================
+  let debugVideo = null;
+  let activeVideo = null;
+  let debugVideoTexture = null;
+  let debugLastStreamId = null;
+  let debugRenderFrames = 0;
+  let debugLastVideoTime = -1;
+  let debugLastRenderLog = 0;
+
+  function getVideoDebugState(video = debugVideo) {
+    const stream = video?.srcObject ?? null;
+    const tracks = stream?.getVideoTracks?.() ?? [];
+
+    return {
+      video,
+      streamId: stream?.id ?? null,
+      streamActive: stream?.active ?? null,
+      readyState: video?.readyState ?? null,
+      videoWidth: video?.videoWidth ?? null,
+      videoHeight: video?.videoHeight ?? null,
+      paused: video?.paused ?? null,
+      ended: video?.ended ?? null,
+      currentTime: Number.isFinite(video?.currentTime)
+        ? Number(video.currentTime.toFixed(3))
+        : null,
+      textureImageIsVideo: debugVideoTexture
+        ? debugVideoTexture.image === video
+        : null,
+      textureVersion: debugVideoTexture?.version ?? null,
+      textureImage: debugVideoTexture?.image ?? null,
+      tracks: tracks.map(track => ({
+        label: track.label,
+        enabled: track.enabled,
+        muted: track.muted,
+        readyState: track.readyState,
+        settings: track.getSettings?.() ?? {}
+      }))
+    };
+  }
+
+  function logCameraState(label) {
+    console.group(`[AR DEBUG] ${label}`);
+    console.log(getVideoDebugState());
+    console.groupEnd();
+  }
+
+  function logRenderState(label = 'render state') {
+    const gl = renderer.getContext();
+    console.group(`[AR DEBUG] ${label}`);
+    console.log({
+      renderFrames: debugRenderFrames,
+      videoCurrentTime: debugVideo?.currentTime ?? null,
+      videoTimeAdvancing: debugVideo
+        ? debugVideo.currentTime !== debugLastVideoTime
+        : null,
+      textureImageIsCurrentVideo: debugVideoTexture
+        ? debugVideoTexture.image === debugVideo
+        : null,
+      textureVersion: debugVideoTexture?.version ?? null,
+      canvasWidth: renderer.domElement.width,
+      canvasHeight: renderer.domElement.height,
+      canvasClientWidth: renderer.domElement.clientWidth,
+      canvasClientHeight: renderer.domElement.clientHeight,
+      webglContextLost: gl?.isContextLost?.() ?? null,
+      sceneBackground: scene.background?.type ?? scene.background,
+      filterActive: !!cameraFilter
+    });
+    console.groupEnd();
+  }
+
+  window.__AR_DEBUG__ = {
+    logCameraState,
+    logRenderState,
+    getVideoDebugState
+  };
+
+  renderer.domElement.addEventListener('webglcontextlost', event => {
+    console.error('[AR DEBUG] WebGL context LOST', event);
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    console.warn('[AR DEBUG] WebGL context RESTORED');
+  });
+
+
   const clock = new THREE.Clock();
 
   // === Флаги опциональных модулей ===
@@ -107,6 +196,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // === Состояние фильтра ===
   let cameraFilter = null;
+  let videoTexture = null;
 
   // === Состояние плоскостного эффекта ===
   let overlayEffect = null;
@@ -453,6 +543,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     switchButton: cameraSwitchBtn,
     mindarThree,
     snapshotCanvas,
+    onCameraChanged: (newVideo) => {
+      if (!newVideo || newVideo === activeVideo) return;
+
+      console.info('[AR CAMERA] Rebinding rendering pipeline to new video element', {
+        previousVideo: activeVideo,
+        nextVideo: newVideo,
+        streamId: newVideo.srcObject?.id ?? null,
+      });
+
+      activeVideo = newVideo;
+      debugVideo = newVideo;
+
+      newVideo.muted = true;
+      newVideo.playsInline = true;
+
+      // Keep the existing THREE.VideoTexture instance. Only replace its source.
+      if (videoTexture) {
+        videoTexture.image = newVideo;
+        videoTexture.needsUpdate = true;
+        fitVideoTexture(videoTexture, newVideo, container);
+      }
+
+      // camera-filters.js owns its own reference to the video element.
+      cameraFilter?.setVideo?.(newVideo);
+
+      logCameraState('video pipeline rebound after camera switch');
+    },
     onSnapshot: () => trackGoal('photo_taken'),
   });
 
@@ -483,17 +600,99 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function startAR() {
     try {
       await mindarThree.start();
-      const video = mindarThree.video;
+      let video = mindarThree.video;
+      activeVideo = video;
+      debugVideo = video;
+      debugLastStreamId = video.srcObject?.id ?? null;
+
+      [
+        'play', 'playing', 'pause', 'waiting', 'stalled',
+        'ended', 'loadedmetadata', 'loadeddata', 'canplay',
+        'canplaythrough', 'resize', 'error', 'emptied'
+      ].forEach(eventName => {
+        video.addEventListener(eventName, () => {
+          console.log(`[AR DEBUG] video event: ${eventName}`, getVideoDebugState(video));
+        });
+      });
+
+      // Отслеживаем замену самого video-элемента и смену MediaStream.
+      let observedVideo = video;
+      let observedStreamId = video.srcObject?.id ?? null;
+
+      const attachVideoDiagnostics = (element) => {
+        if (!element || element.__arDebugEventsAttached) return;
+        element.__arDebugEventsAttached = true;
+
+        [
+          'play', 'playing', 'pause', 'waiting', 'stalled',
+          'ended', 'loadedmetadata', 'loadeddata', 'canplay',
+          'canplaythrough', 'resize', 'error', 'emptied'
+        ].forEach(eventName => {
+          element.addEventListener(eventName, () => {
+            console.log(`[AR DEBUG] video event: ${eventName}`, getVideoDebugState(element));
+          });
+        });
+      };
+
+      attachVideoDiagnostics(video);
+
+      const debugStreamWatcher = window.setInterval(() => {
+        const currentVideo = mindarThree.video;
+        if (currentVideo && currentVideo !== observedVideo) {
+          console.warn('[AR DEBUG] MindAR video element replaced', {
+            previousVideo: observedVideo,
+            nextVideo: currentVideo,
+            nextStreamId: currentVideo.srcObject?.id ?? null
+          });
+          observedVideo = currentVideo;
+          attachVideoDiagnostics(currentVideo);
+        }
+
+        const streamId = currentVideo?.srcObject?.id ?? null;
+        if (streamId !== observedStreamId) {
+          console.warn('[AR DEBUG] video MediaStream changed', {
+            previousStreamId: observedStreamId,
+            nextStreamId: streamId
+          });
+          observedStreamId = streamId;
+          currentVideo?.srcObject?.getVideoTracks?.().forEach(track => {
+            ['ended', 'mute', 'unmute'].forEach(eventName => {
+              track.addEventListener(eventName, () => {
+                console.log(`[AR DEBUG] track event: ${eventName}`, {
+                  label: track.label,
+                  readyState: track.readyState,
+                  muted: track.muted,
+                  settings: track.getSettings?.() ?? {}
+                });
+              });
+            });
+          });
+          logCameraState('new MediaStream attached');
+        }
+      }, 200);
+
+      window.addEventListener('pagehide', () => {
+        window.clearInterval(debugStreamWatcher);
+      }, { once: true });
+
       video.muted = true;
       video.playsInline = true;
       if (video.paused) await video.play().catch(() => {});
       if (!video.videoWidth) {
         await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
       }
-      const videoTexture = new THREE.VideoTexture(video);
+      videoTexture = new THREE.VideoTexture(video);
+      debugVideoTexture = videoTexture;
+      window.__AR_DEBUG__.videoTexture = videoTexture;
+      console.log('[AR DEBUG] VideoTexture created', {
+        imageIsVideo: videoTexture.image === video,
+        textureVersion: videoTexture.version,
+        video: getVideoDebugState(video)
+      });
       videoTexture.minFilter = THREE.LinearFilter;
       videoTexture.magFilter = THREE.LinearFilter;
-      fitVideoTexture(videoTexture, video, container);
+      fitVideoTexture(videoTexture, activeVideo, container);
+      logCameraState('AR started; initial video state');
 
       // === Фон canvas: фильтр / прозрачный / видео ===
       if (HAS_FILTER) {
@@ -514,7 +713,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           cameraFilter = createCameraFilter({
             scene,
             videoTexture,
-            video,
+            video: activeVideo,
             container,
             preset,
             filterModule,
@@ -539,15 +738,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderer.setSize(container.clientWidth, container.clientHeight, false);
         camera.aspect = container.clientWidth / container.clientHeight;
         camera.updateProjectionMatrix();
-        fitVideoTexture(videoTexture, video, container);
+        fitVideoTexture(videoTexture, activeVideo, container);
       }, 300);
 
       window.addEventListener('resize', () => {
-        fitVideoTexture(videoTexture, video, container);
+        fitVideoTexture(videoTexture, activeVideo, container);
       });
 
       renderer.setAnimationLoop(() => {
+        debugRenderFrames++;
         const delta = clock.getDelta();
+
+        // Раз в ~2 секунды выводим состояние рендеринга, не засоряя консоль.
+        const now = performance.now();
+        if (now - debugLastRenderLog > 2000) {
+          console.log('[AR DEBUG] render heartbeat', {
+            frames: debugRenderFrames,
+            delta: Number(delta.toFixed(4)),
+            videoTime: Number(((activeVideo?.currentTime) || 0).toFixed(3)),
+            videoReadyState: activeVideo?.readyState ?? null,
+            textureImageIsVideo: videoTexture.image === activeVideo,
+            textureVersion: videoTexture.version,
+            webglContextLost: renderer.getContext().isContextLost()
+          });
+          debugLastRenderLog = now;
+        }
+        debugLastVideoTime = activeVideo?.currentTime ?? -1;
+
         if (cameraFilter) cameraFilter.update(delta);
         if (overlayEffect) overlayEffect.update(delta);
 
@@ -561,7 +778,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (inst.animation) inst.animation.update(delta);
         }
 
-        renderer.render(scene, camera);
+        try {
+          renderer.render(scene, camera);
+        } catch (renderError) {
+          console.error('[AR DEBUG] renderer.render() failed', renderError);
+        }
         updateOverlayPosition();
       });
     } catch (e) {

@@ -1,11 +1,7 @@
 // ============================================================
 // [FILE: common/js/camera-filters.js]
 // Универсальная фабрика фильтра камеры.
-// Создаёт плоскость с ShaderMaterial поверх videoTexture.
-// Конкретный визуальный эффект приходит из custom/assets/filters/*.js:
-// каждый файл экспортирует { PRESET_ID, FRAGMENT_SHADER }.
-//
-// Возвращает API: { setPreset, getPreset, activate, deactivate, update, dispose }.
+// Поддерживает замену video-элемента при переключении камеры.
 // ============================================================
 
 import * as THREE from 'three';
@@ -18,9 +14,6 @@ const VERTEX_SHADER = /* glsl */`
   }
 `;
 
-// Универсальный «шаблон» фрагментного шейдера — используется как fallback,
-// если custom-фильтр не смог загрузиться. Даёт чистое видео без эффектов,
-// но с корректным coverUV.
 const FALLBACK_FRAGMENT = /* glsl */`
   uniform sampler2D uTexture;
   uniform float uTime;
@@ -49,21 +42,24 @@ const FALLBACK_FRAGMENT = /* glsl */`
 
 export function createCameraFilter({
   scene, videoTexture, video, container,
-  preset,            // имя пресета из config, напр. 'neonAsia'
-  filterModule,      // модуль из custom/assets/filters/*.js: { PRESET_ID, FRAGMENT_SHADER }
+  preset,
+  filterModule,
   presetIdle = 'none',
 }) {
   const fragmentShader = filterModule?.FRAGMENT_SHADER || FALLBACK_FRAGMENT;
   const presetActiveId = filterModule?.PRESET_ID ?? 1;
   const presetIdleId = presetIdle === 'none' ? 0 : presetActiveId;
 
+  let currentVideo = video;
+  let disposed = false;
+
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uTexture:     { value: videoTexture },
-      uTime:        { value: 0 },
-      uPreset:      { value: presetIdleId },
-      uVideoAspect: { value: new THREE.Vector2(1, 1) },
-      uScreenAspect:{ value: new THREE.Vector2(1, 1) },
+      uTexture:      { value: videoTexture },
+      uTime:         { value: 0 },
+      uPreset:       { value: presetIdleId },
+      uVideoAspect:  { value: new THREE.Vector2(1, 1) },
+      uScreenAspect: { value: new THREE.Vector2(1, 1) },
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader,
@@ -77,23 +73,56 @@ export function createCameraFilter({
   scene.add(mesh);
 
   function updateAspects() {
-    const vw = video?.videoWidth || 1;
-    const vh = video?.videoHeight || 1;
+    if (disposed) return;
+
+    const vw = currentVideo?.videoWidth || 1;
+    const vh = currentVideo?.videoHeight || 1;
     const cw = container?.clientWidth || window.innerWidth || 1;
     const ch = container?.clientHeight || window.innerHeight || 1;
+
     material.uniforms.uVideoAspect.value.set(vw, vh);
     material.uniforms.uScreenAspect.value.set(cw, ch);
   }
+
+  function onLoadedMetadata() {
+    updateAspects();
+  }
+
+  function setVideo(newVideo) {
+    if (!newVideo || newVideo === currentVideo || disposed) return false;
+
+    if (currentVideo) {
+      currentVideo.removeEventListener('loadedmetadata', onLoadedMetadata);
+    }
+
+    currentVideo = newVideo;
+    currentVideo.addEventListener('loadedmetadata', onLoadedMetadata);
+
+    // Обновляем размеры сразу, а loadedmetadata повторно обновит их,
+    // если браузер ещё не получил размеры нового потока.
+    updateAspects();
+
+    return true;
+  }
+
   updateAspects();
 
-  const ro = new ResizeObserver(updateAspects);
-  if (container) ro.observe(container);
-  if (video) video.addEventListener('loadedmetadata', updateAspects);
+  if (currentVideo) {
+    currentVideo.addEventListener('loadedmetadata', onLoadedMetadata);
+  }
+
+  const ro = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(updateAspects)
+    : null;
+
+  if (container && ro) ro.observe(container);
 
   return {
     mesh,
     material,
     presetName: preset,
+    setVideo,
+    getVideo: () => currentVideo,
     setPresetActive() {
       material.uniforms.uPreset.value = presetActiveId;
     },
@@ -113,8 +142,12 @@ export function createCameraFilter({
       material.uniforms.uTime.value += delta;
     },
     dispose() {
-      ro.disconnect();
-      if (video) video.removeEventListener('loadedmetadata', updateAspects);
+      if (disposed) return;
+      disposed = true;
+
+      ro?.disconnect();
+      currentVideo?.removeEventListener('loadedmetadata', onLoadedMetadata);
+
       scene.remove(mesh);
       mesh.geometry.dispose();
       material.dispose();

@@ -13,32 +13,39 @@ export const CAFE_CONFIG = {
   // Метка MindAR
   targetSrc: './custom/assets/targets/targets.mind',
 
-    // === Карусель ===
+  // === Карусель ===
   // false — карусель не подключается: content-carousel.js не импортируется,
-  //         DOM не создаётся, ноль трафика.
   // true  — карусель подключается (slides ниже).
   carousel: false,
 
   // true — показывать рамку-подсказку (визуально ограничивает зону)
-// false — скрыть рамку (пользователь наводит метку в любое место экрана)
+  // false — скрыть рамку (пользователь наводит метку в любое место экрана)
   scanHint: false,
 
-  //model: null,
- 
-  // 3D-модель
+  // === Прозрачный canvas ===
+  // true — видео камеры видно сквозь canvas, 3D-объекты поверх.
+  // false или поле отсутствует — видео рисуется в canvas (как сейчас).
+  // Несовместимо с filter.preset !== 'none': фильтр рисует видео-плоскость.
+  renderer: {
+    transparent: false,
+  },
+
+  // === Модели / картинки ===
+  // type: 'model' — GLB через GLTFLoader (по умолчанию)
+  // type: 'image' — PNG/JPG как плоскость с текстурой
+  // placement: 'anchor' — на метке, 'screen' — в экране (перетаскивается)
   model: {
+    type: 'model',
     path: './custom/assets/models/dragon.glb',
-    placement: 'anchor', // screen, anchor
+    placement: 'anchor',
     scale: 5.0,
     rotation: { x: Math.PI / 2, y: 0, z: 0 },
     anchorPos: { x: 0, y: 0, z: 0 },
-    animation: 'none', //none giftBox
+    animation: 'giftBox',
     screenPos: { x: 0, y: -0.35, z: -0.50 },
     offset: { x: 0, y: 0 },
+  },
 
-},
-
-  // Слайды карусели (носитель контента)
   slides: [
     { title: 'Эспрессо',  text: 'Крепкий, 30 мл. Основной.',     color: '#6f4e37' },
     { title: 'Капучино',  text: 'Эспрессо + молоко + пена.',     color: '#b08968' },
@@ -46,16 +53,11 @@ export const CAFE_CONFIG = {
     { title: 'Флэт уайт', text: 'Двойной эспрессо + микропена.', color: '#8b5e3c' },
   ],
 
-  // === Фильтр камеры ===
-  // Если поле отсутствует или null — фильтров нет, видео рендерится
-  // через scene.background (как раньше), camera-filter.js не скачивается.
-  // Если поле есть — подключается custom/js/camera-filter.js,
-  // видео рендерится плоскостью с шейдером.
-  // Пресеты: 'none' | 'sepia' | 'mono' | neonAsia mosaic blur
+  // Пресеты: 'none' | 'sepia' | 'mono' | 'neonAsia' | 'mosaic'
   filter: { preset: 'none' },
 
   overlay: {
-    effect: 'waterRipples', // waterRipples neonPulse
-    color: '#1ec926',      // базовый цвет (передаётся в uColor)
+    effect: 'none',
+    color: '#1ec926',
   },
 };

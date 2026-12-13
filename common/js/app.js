@@ -2,8 +2,8 @@
 // [FILE: common/js/app.js]
 // Точка входа. Загружает конфиг, инициализирует MindAR,
 // подключает носитель контента, кнопку затвора, аналитику.
-// Фильтр камеры, модели (массив), анимации моделей, плоскостной
-// эффект и карусель — опциональные модули из custom/.
+// Фильтр камеры, модели/картинки, анимации, плоскостной эффект
+// и карусель — опциональные модули из custom/.
 // ============================================================
 
 import * as THREE from 'three';
@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // === Флаги опциональных модулей ===
   const modelsConfig = Array.isArray(CAFE_CONFIG.models)
     ? CAFE_CONFIG.models
-    : (CAFE_CONFIG.model ? [{ placement: 'anchor', ...CAFE_CONFIG.model }] : []);
+    : (CAFE_CONFIG.model ? [CAFE_CONFIG.model] : []);
   const HAS_MODELS = modelsConfig.length > 0;
 
   const HAS_FILTER =
@@ -97,11 +97,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     !!CAFE_CONFIG.overlay.effect &&
     CAFE_CONFIG.overlay.effect !== 'none';
 
-  // Карусель: включена, если в конфиге явно не false.
-  // Обратная совместимость: поле отсутствует — включена.
   const HAS_CAROUSEL = CAFE_CONFIG.carousel !== false;
 
-  // === Инстансы моделей ===
+  const TRANSPARENT_CANVAS = CAFE_CONFIG.renderer?.transparent === true;
+
+  // === Инстансы моделей/картинок ===
   const modelInstances = [];
 
   // === Состояние фильтра ===
@@ -110,7 +110,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // === Состояние плоскостного эффекта ===
   let overlayEffect = null;
 
-  // === Загрузка моделей (опционально, массив) ===
+  // === Загрузка моделей / картинок (опционально, массив) ===
   if (HAS_MODELS) {
     const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
       import('three/addons/loaders/GLTFLoader.js'),
@@ -123,6 +123,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     gltfLoader.setDRACOLoader(dracoLoader);
 
     const gltfCache = new Map();
+    const textureCache = new Map();
+
     function loadGltf(path) {
       if (gltfCache.has(path)) return gltfCache.get(path);
       const promise = new Promise((resolve, reject) => {
@@ -132,7 +134,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       return promise;
     }
 
+    function loadTexture(path) {
+      if (textureCache.has(path)) return textureCache.get(path);
+      const promise = new Promise((resolve, reject) => {
+        new THREE.TextureLoader().load(path, resolve, undefined, reject);
+      });
+      textureCache.set(path, promise);
+      return promise;
+    }
+
     for (const cfg of modelsConfig) {
+      const type = cfg.type === 'image' ? 'image' : 'model';
       const placement = cfg.placement === 'screen' ? 'screen' : 'anchor';
       const scale = cfg.scale ?? 1;
       const rotation = cfg.rotation ?? { x: 0, y: 0, z: 0 };
@@ -142,13 +154,44 @@ document.addEventListener('DOMContentLoaded', async () => {
       let mixer = null;
 
       try {
-        const gltf = await loadGltf(cfg.path);
-
-        const existing = modelInstances.find(m => m.config.path === cfg.path);
-        if (existing) {
-          object = existing.object.clone(true);
+        if (type === 'model') {
+          const gltf = await loadGltf(cfg.path);
+          const existing = modelInstances.find(
+            m => m.type === 'model' && m.config.path === cfg.path
+          );
+          if (existing) {
+            object = existing.object.clone(true);
+          } else {
+            object = gltf.scene;
+            object.scale.setScalar(scale);
+            object.rotation.set(rotation.x, rotation.y, rotation.z);
+          }
+          if (gltf.animations?.length > 0 && !existing) {
+            mixer = new THREE.AnimationMixer(object);
+            mixer.clipAction(gltf.animations[0]).play();
+          }
         } else {
-          object = gltf.scene;
+          // image: плоскость с текстурой
+          const texture = await loadTexture(cfg.path);
+          if (texture.colorSpace !== undefined) {
+            texture.colorSpace = THREE.SRGBColorSpace;
+          } else if ('encoding' in texture) {
+            texture.encoding = THREE.sRGBEncoding; // fallback для старых версий
+          }
+          const img = texture.image;
+          const aspect = (img?.width && img?.height) ? (img.width / img.height) : 1;
+          const baseSize = 0.5; // размер по большей стороне в единицах MindAR
+          const w = aspect >= 1 ? baseSize : baseSize * aspect;
+          const h = aspect >= 1 ? baseSize / aspect : baseSize;
+          const geo = new THREE.PlaneGeometry(w, h);
+          const mat = new THREE.MeshBasicMaterial({
+            map: texture,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthTest: true,
+            depthWrite: false,
+          });
+          object = new THREE.Mesh(geo, mat);
           object.scale.setScalar(scale);
           object.rotation.set(rotation.x, rotation.y, rotation.z);
         }
@@ -162,18 +205,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else {
           scene.add(object);
         }
-
-        if (gltf.animations?.length > 0 && !existing) {
-          mixer = new THREE.AnimationMixer(object);
-          mixer.clipAction(gltf.animations[0]).play();
-        }
       } catch (err) {
-        console.error(`[app] модель "${cfg.path}" не загружена:`, err);
+        console.error(`[app] ${type} "${cfg.path}" не загружен:`, err);
         continue;
       }
 
       const instance = {
         config: cfg,
+        type,
         object,
         placement,
         mixer,
@@ -182,6 +221,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         offsetY: offset.y,
       };
 
+      // Перетаскивание — для screen-объектов (моделей и картинок)
       if (placement === 'screen') {
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
@@ -220,14 +260,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       modelInstances.push(instance);
     }
 
+    // === Анимация для моделей (только type: 'model') ===
     const hasAnyAnimation = modelInstances.some(
-      inst => inst.config.animation && inst.config.animation !== 'none'
+      inst => inst.type === 'model' &&
+              inst.config.animation &&
+              inst.config.animation !== 'none'
     );
 
     if (hasAnyAnimation) {
       const { createModelAnimation } = await import('./model-animation.js');
 
       for (const inst of modelInstances) {
+        if (inst.type !== 'model') continue;
         const animName = inst.config.animation;
         if (!animName || animName === 'none') continue;
 
@@ -252,7 +296,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.__AR_MODELS__ = modelInstances;
   }
-  // ==============================================
+  // ==================================================
 
   // === Плоскостной эффект от метки (опционально) ===
   if (HAS_OVERLAY) {
@@ -288,8 +332,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ============================================
 
   // === Карусель (опционально) ===
-  // Инициализируется ДО anchor.onTargetFound, чтобы contentApi был готов
-  // к моменту первого колбэка. При HAS_CAROUSEL=false — не импортируется.
   let contentActivated = false;
   let contentApi = null;
 
@@ -306,7 +348,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Если карусели нет — оверлей не нужен вовсе.
   if (!HAS_CAROUSEL) {
     overlay.hidden = true;
   }
@@ -357,10 +398,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           sp.z
         );
         inst.object.position.copy(pos).unproject(camera);
+        // screen: базовая позиция меняется каждый кадр (unproject)
+        inst.animation?.setBasePosition(inst.object.position);
       }
-      // anchor: позиция локальная, задана при создании — не трогаем
-
-      inst.animation?.setBasePosition(inst.object.position);
+      // anchor: setBasePosition НЕ вызываем — базовая позиция
+      // задана один раз при создании (anchorPos) и не меняется.
+      // Иначе floatOffset накапливается.
     }
   }
 
@@ -447,6 +490,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       videoTexture.magFilter = THREE.LinearFilter;
       fitVideoTexture(videoTexture, video, container);
 
+      // === Фон canvas: фильтр / прозрачный / видео ===
       if (HAS_FILTER) {
         try {
           const { createCameraFilter } = await import('./camera-filters.js');
@@ -474,12 +518,15 @@ document.addEventListener('DOMContentLoaded', async () => {
           window.__AR_CAMERA_FILTER__ = cameraFilter;
         } catch (e) {
           console.error('[app] фильтр камеры не подключён:', e);
-          renderer.setClearColor(0x000000, 0);
-          //scene.background = videoTexture;
+          scene.background = videoTexture; // fallback: обычное видео
         }
+      } else if (TRANSPARENT_CANVAS) {
+        // Прозрачный canvas: видео видно сквозь него (отдельный <video>)
+        renderer.setClearColor(0x000000, 0);
       } else {
         scene.background = videoTexture;
       }
+      // ==============================================
 
       scanHint.hidden = CAFE_CONFIG.scanHint === false;
 

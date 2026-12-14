@@ -37,7 +37,7 @@ export const CAFE_CONFIG = {
  model: {
     type: 'model',
     path: './custom/assets/models/dragon.glb',
-    placement: 'screen',
+    placement: 'anchor',
     scale: 15.0,
     rotation: { x: 0, y: 0, z: 0 },
     anchorPos: { x: 0, y: 0, z: 0 },
